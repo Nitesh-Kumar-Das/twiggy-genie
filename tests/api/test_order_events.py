@@ -81,4 +81,6 @@ async def test_SEC_stream_ends_when_token_is_revoked(client) -> None:
         client.get(f"/api/orders/{order_id}/events", headers=headers), timeout=10
     )
     await later
-    assert [e["status"] for e in parse_events(response.text)] == ["PLACED"]
+    events = parse_events(response.text)
+    assert [e["event"] for e in events] == ["status", "error"]
+    assert events[0]["status"] == "PLACED" and events[1]["code"] == "UNAUTHORIZED"
