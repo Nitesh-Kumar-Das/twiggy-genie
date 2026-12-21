@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql://twiggy:twiggy@localhost:5432/twiggy"
+    enforce_open_hours: bool = False
     version: str = Field(default="dev", validation_alias="RAILWAY_GIT_COMMIT_SHA")
 
 

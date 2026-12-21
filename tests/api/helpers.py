@@ -23,3 +23,14 @@ def bearer(token: str) -> dict[str, str]:
 
 async def me(client: httpx.AsyncClient, token: str) -> httpx.Response:
     return await client.get("/api/me", headers=bearer(token))
+
+
+async def eval_headers(client: httpx.AsyncClient, **body: Any) -> dict[str, str]:
+    response = await client.post("/api/eval/token", json=body)
+    return bearer(response.json()["token"])
+
+
+async def search(client: httpx.AsyncClient, headers: dict[str, str], **params: Any) -> dict:
+    response = await client.get("/api/restaurants", params=params, headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
