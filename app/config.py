@@ -7,6 +7,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://twiggy:twiggy@localhost:5432/twiggy"
     enforce_open_hours: bool = False
+    sim_speed: float = Field(default=10, gt=0)
     version: str = Field(default="dev", validation_alias="RAILWAY_GIT_COMMIT_SHA")
 
 
