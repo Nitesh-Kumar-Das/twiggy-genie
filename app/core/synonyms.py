@@ -37,3 +37,24 @@ def normalise_allergens(values: Iterable[str]) -> list[Allergen]:
             raise ValueError(f"unknown allergen: {value!r}")
         found.update(SYNONYMS[key])
     return sorted(found)
+
+
+CITY_ALIASES = {
+    "bengaluru": "Bengaluru",
+    "bangalore": "Bengaluru",
+    "mumbai": "Mumbai",
+    "bombay": "Mumbai",
+    "delhi": "Delhi",
+    "new delhi": "Delhi",
+    "hyderabad": "Hyderabad",
+    "chennai": "Chennai",
+    "madras": "Chennai",
+    "pune": "Pune",
+}
+
+
+def normalise_city(value: str) -> str:
+    key = value.strip().lower()
+    if key not in CITY_ALIASES:
+        raise ValueError(f"unknown city: {value!r}")
+    return CITY_ALIASES[key]

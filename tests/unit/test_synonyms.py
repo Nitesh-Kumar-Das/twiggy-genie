@@ -1,6 +1,7 @@
 import pytest
 
-from app.core.synonyms import normalise_allergens
+from app.core.eta import CITY_POINTS
+from app.core.synonyms import CITY_ALIASES, normalise_allergens, normalise_city
 
 ROWS = {
     "peanut": "peanut, peanuts, groundnut, groundnuts, moongphali",
@@ -33,3 +34,28 @@ def test_case_whitespace_and_duplicates() -> None:
 def test_unknown_raises(word) -> None:
     with pytest.raises(ValueError, match="unknown allergen"):
         normalise_allergens(["dairy", word])
+
+
+@pytest.mark.parametrize(
+    ("value", "city"),
+    [
+        ("Bengaluru", "Bengaluru"),
+        (" bangalore ", "Bengaluru"),
+        ("BOMBAY", "Mumbai"),
+        ("New Delhi", "Delhi"),
+        ("madras", "Chennai"),
+        ("pune", "Pune"),
+        ("Hyderabad", "Hyderabad"),
+    ],
+)
+def test_normalise_city(value, city) -> None:
+    assert normalise_city(value) == city
+
+
+def test_every_city_alias_has_a_default_point() -> None:
+    assert set(CITY_ALIASES.values()) == set(CITY_POINTS)
+
+
+def test_unknown_city_raises() -> None:
+    with pytest.raises(ValueError, match="unknown city"):
+        normalise_city("Kolkata")
