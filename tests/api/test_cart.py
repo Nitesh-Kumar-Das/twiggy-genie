@@ -1,7 +1,11 @@
 import asyncio
+from datetime import datetime
 
 import pytest
 
+from app import clock
+from app.config import settings
+from app.core.hours import IST
 from tests.api.helpers import add_item, eval_headers
 
 
@@ -131,3 +135,13 @@ async def test_A9_concurrent_adds_from_two_restaurants_keep_one(client) -> None:
     assert len({cart["restaurant_id"]}) == 1 and cart["lines"]
     assert all(c in (200, 409) for c in codes)
     assert restaurants <= {"D00", "D10"} and len(restaurants) == 1
+
+
+async def test_I8_add_outside_opening_hours_is_blocked(client, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "enforce_open_hours", True)
+    monkeypatch.setattr(clock, "now", lambda: datetime(2026, 12, 22, 3, 0, tzinfo=IST))
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    response = await add_item(client, headers, "D0001")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "RESTAURANT_CLOSED"
+    assert (await client.get("/api/cart", headers=headers)).json()["lines"] == []

@@ -80,6 +80,27 @@ async def test_I2_expired_after_5_minutes(client, advance_clock) -> None:
     assert code(await place(client, headers, pv["confirmation_id"])) == "CONFIRMATION_EXPIRED"
 
 
+async def test_I2_still_valid_at_299_seconds(client, advance_clock) -> None:
+    headers, pv = await ready(client)
+    advance_clock(timedelta(seconds=299))
+    assert (await place(client, headers, pv["confirmation_id"])).status_code == 201
+
+
+async def test_I2_expired_at_exactly_300_seconds(client, monkeypatch) -> None:
+    start = datetime(2026, 12, 22, 12, 0, tzinfo=IST)
+    now = {"t": start}
+    monkeypatch.setattr(clock, "now", lambda: now["t"])
+    headers, pv = await ready(client)
+    now["t"] = start + timedelta(seconds=300)
+    assert code(await place(client, headers, pv["confirmation_id"])) == "CONFIRMATION_EXPIRED"
+
+
+async def test_I2_new_preview_keeps_older_id_valid(client) -> None:
+    headers, first = await ready(client)
+    assert (await preview(client, headers)).status_code == 200
+    assert (await place(client, headers, first["confirmation_id"])).status_code == 201
+
+
 async def test_I2_same_id_twice_is_used(client) -> None:
     headers, pv = await ready(client)
     assert (await place(client, headers, pv["confirmation_id"])).status_code == 201
