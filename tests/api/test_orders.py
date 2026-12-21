@@ -118,6 +118,17 @@ async def test_I4_address_change_after_preview(client) -> None:
     assert code(await place(client, headers, pv["confirmation_id"])) == "CART_CHANGED"
 
 
+async def test_I4_address_text_change_alone_after_preview(client) -> None:
+    signup = await client.post("/api/auth/signup", json=signup_body(allergens=[]))
+    headers = {"Authorization": f"Bearer {signup.json()['token']}"}
+    await add_item(client, headers, "D0001")
+    pv = (await preview(client, headers)).json()
+    profile = signup_body(allergens=[], address_text="42 New Street, Bengaluru")
+    del profile["email"], profile["password"]
+    await client.put("/api/me", json=profile, headers=headers)
+    assert code(await place(client, headers, pv["confirmation_id"])) == "CART_CHANGED"
+
+
 async def test_I3_amount_ack_over_2000(client) -> None:
     headers, pv = await ready(client, dish="D0091", quantity=10, diet="nonveg", city="Hyderabad")
     assert pv["total"] == 2280 and pv["requires_amount_ack"] is True
