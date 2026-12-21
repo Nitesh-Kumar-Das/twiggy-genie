@@ -13,6 +13,7 @@ from app.models import (
     CancelOut,
     CartLine,
     DeliveryAddress,
+    Dish,
     OrderView,
     PlaceOut,
     PreviewOut,
@@ -41,7 +42,7 @@ def _address(user: Profile) -> dict[str, Any]:
     return {"text": user.address_text, "lat": user.lat, "lng": user.lng}
 
 
-def _hash(restaurant_id: str, lines: list, user: Profile) -> str:
+def _hash(restaurant_id: str, lines: list[tuple[Dish, int]], user: Profile) -> str:
     return cart_hash(restaurant_id, {d.id: q for d, q in lines}, _address(user))
 
 

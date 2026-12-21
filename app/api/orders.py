@@ -62,7 +62,7 @@ async def events(
         await asyncio.sleep(POLL_SECONDS)
         try:
             user = await auth_service.authenticate(token)
+            view = await order_service.track(user, order_id)
         except DomainError as err:
             yield ServerSentEvent(event="error", data={"code": err.code})
             return
-        view = await order_service.track(user, order_id)
