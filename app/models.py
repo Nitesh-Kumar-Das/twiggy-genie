@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -217,3 +218,62 @@ class UpdateItemIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     quantity: int
+
+
+class DeliveryAddress(BaseModel):
+    text: str
+    lat: float
+    lng: float
+
+
+class PreviewOut(BaseModel):
+    confirmation_id: UUID
+    expires_at: datetime
+    restaurant_id: str
+    restaurant_name: str
+    lines: list[CartLine]
+    total: int
+    eta_minutes: int
+    delivery_address: DeliveryAddress
+    over_budget: bool
+    requires_amount_ack: bool
+    warnings: list[str]
+    next_step: str
+
+
+class PlaceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_id: str = Field(max_length=64)
+    acknowledge_total: int | None = None
+
+
+class PlaceOut(BaseModel):
+    order_id: UUID
+    status: str
+    total: int
+    eta_minutes: int
+    placed_at: datetime
+    delivery_address: DeliveryAddress
+
+
+class TimelineEntry(BaseModel):
+    status: str
+    at: datetime
+
+
+class OrderView(BaseModel):
+    order_id: UUID
+    status: str
+    timeline: list[TimelineEntry]
+    eta_minutes: int
+    minutes_remaining: int
+    restaurant_name: str
+    lines: list[CartLine]
+    total: int
+
+
+class CancelOut(BaseModel):
+    order_id: UUID
+    status: str
+    cancelled_at: datetime
