@@ -8,6 +8,7 @@ from app.core.hours import open_now
 from app.core.ranking import (
     Match,
     did_you_mean,
+    has_all_words,
     hidden_matches,
     matches_request,
     profile_reasons,
@@ -84,11 +85,14 @@ async def search(user: Profile, q: SearchQuery) -> SearchOut:
     by_restaurant: defaultdict[str, list[Dish]] = defaultdict(list)
     for d in dishes:
         by_restaurant[d.restaurant_id].append(d)
+    dish_query = q.query is not None and any(has_all_words(q.query, d.name) for d in dishes)
     matches, wanted_all = [], []
     for r in (r for r in restaurants if _restaurant_passes(q, r, now)):
         travel = _travel(r, user)
         wanted = [
-            d for d in by_restaurant[r.id] if matches_request(q, r, d, d.prep_minutes + travel)
+            d
+            for d in by_restaurant[r.id]
+            if matches_request(q, r, d, d.prep_minutes + travel, dish_query)
         ]
         allowed = [d for d in wanted if not profile_reasons(user.diet, user.allergens, d)]
         wanted_all += wanted

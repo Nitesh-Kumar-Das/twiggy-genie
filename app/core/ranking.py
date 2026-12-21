@@ -1,4 +1,5 @@
 import difflib
+import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -50,16 +51,17 @@ def did_you_mean(query: str, names: Iterable[str]) -> list[str]:
     return [by_lower[c] for c in close]
 
 
-def _has_all_words(query: str, text: str) -> bool:
-    text = text.lower()
-    return all(word in text for word in query.lower().split())
+def has_all_words(query: str, text: str) -> bool:
+    words = re.findall(r"\w+", text.lower())
+    return all(any(w.startswith(q) for w in words) for q in re.findall(r"\w+", query.lower()))
 
 
-def matches_request(q: SearchQuery, r: Restaurant, d: Dish, eta_minutes: int) -> bool:
+def matches_request(
+    q: SearchQuery, r: Restaurant, d: Dish, eta_minutes: int, dish_query: bool
+) -> bool:
     checks = (
         q.query is None
-        or _has_all_words(q.query, d.name)
-        or _has_all_words(q.query, f"{r.name} {r.cuisine}"),
+        or has_all_words(q.query, d.name if dish_query else f"{r.name} {r.cuisine}"),
         not q.veg_only or d.veg_type == "veg",
         q.max_price is None or d.price <= q.max_price,
         q.max_eta_minutes is None or eta_minutes <= q.max_eta_minutes,

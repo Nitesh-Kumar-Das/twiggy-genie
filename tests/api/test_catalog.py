@@ -143,3 +143,16 @@ async def test_A4_open_hours_enforced_only_when_enabled(client, monkeypatch) -> 
     monkeypatch.setattr(clock, "now", lambda: datetime(2026, 12, 22, 1, 0, tzinfo=IST))
     late = (await search(client, headers, city="Mumbai", limit=20))["results"]
     assert late and all(r["open_hours"] == "18:00-02:00" and r["open_now"] for r in late)
+
+
+async def test_dish_query_returns_only_matching_dishes(client) -> None:
+    headers = await eval_headers(client, diet="nonveg", city="Bengaluru")
+    body = await search(client, headers, query="dosa", limit=20)
+    assert body["results"]
+    assert all("dosa" in d["name"].lower() for d in all_dishes(body))
+
+
+async def test_restaurant_name_query_returns_that_restaurant(client) -> None:
+    headers = await eval_headers(client, diet="nonveg", city="Bengaluru")
+    body = await search(client, headers, query="dosa junction 7")
+    assert [r["restaurant_id"] for r in body["results"]] == ["R007"]

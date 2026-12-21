@@ -1,6 +1,7 @@
 from app.core.ranking import (
     Match,
     did_you_mean,
+    has_all_words,
     hidden_matches,
     matches_request,
     profile_reasons,
@@ -65,19 +66,30 @@ def test_did_you_mean_ignores_case() -> None:
     )
 
 
-def test_query_words_must_all_match_the_dish_or_the_restaurant() -> None:
+def test_query_matches_dish_name_or_restaurant_by_word_prefix() -> None:
     roll = dishes()["D2302"]
     biryani_express = next(r for r in restaurants() if r.id == roll.restaurant_id)
-    assert not matches_request(SearchQuery(query="chicken biryani"), biryani_express, roll, 30)
-    assert matches_request(SearchQuery(query="Kathi roll"), biryani_express, roll, 30)
-    assert matches_request(SearchQuery(query="biryani express"), biryani_express, roll, 30)
+    assert not matches_request(SearchQuery(query="biryani"), biryani_express, roll, 30, True)
+    assert matches_request(SearchQuery(query="kathi ROLL"), biryani_express, roll, 30, True)
+    assert matches_request(SearchQuery(query="biryani express"), biryani_express, roll, 30, False)
+    assert matches_request(SearchQuery(query="street"), biryani_express, roll, 30, False)
+
+
+def test_has_all_words_uses_word_prefixes() -> None:
+    assert has_all_words("chick biryani", "Hyderabadi Chicken Biryani (Combo)")
+    assert has_all_words("combo", "Hyderabadi Chicken Biryani (Combo)")
+    assert not has_all_words("7", "Dosa Junction 97")
+    assert has_all_words("junction 7", "Dosa Junction 7")
+    assert not has_all_words("ken", "Chicken")
 
 
 def test_request_filters_are_inclusive_limits() -> None:
     d = dishes()["D0001"]
     r = restaurants()[0]
-    assert matches_request(SearchQuery(max_price=d.price, max_eta_minutes=20), r, d, 20)
-    assert not matches_request(SearchQuery(max_price=d.price - 1), r, d, 20)
-    assert not matches_request(SearchQuery(max_eta_minutes=19), r, d, 20)
-    assert matches_request(SearchQuery(min_spice=d.spice_level, max_spice=d.spice_level), r, d, 20)
-    assert not matches_request(SearchQuery(veg_only=True), r, dishes()["D0091"], 20)
+    assert matches_request(SearchQuery(max_price=d.price, max_eta_minutes=20), r, d, 20, True)
+    assert not matches_request(SearchQuery(max_price=d.price - 1), r, d, 20, True)
+    assert not matches_request(SearchQuery(max_eta_minutes=19), r, d, 20, True)
+    assert matches_request(
+        SearchQuery(min_spice=d.spice_level, max_spice=d.spice_level), r, d, 20, True
+    )
+    assert not matches_request(SearchQuery(veg_only=True), r, dishes()["D0091"], 20, True)
