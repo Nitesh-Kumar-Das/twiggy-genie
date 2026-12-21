@@ -14,6 +14,7 @@ from app.api.ratelimit import eval_limit, login_limit
 from app.config import settings
 from app.main import app, lifespan
 from scripts.init_db import apply_schema
+from scripts.seed import seed
 
 TEST_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql://twiggy:twiggy@localhost:5432/twiggy_test"
@@ -45,6 +46,7 @@ def database() -> str:
         pytest.exit(f"refusing to run: test database name must end in _test ({TEST_URL})")
     create_database_if_missing(TEST_URL)
     apply_schema(TEST_URL)
+    seed(TEST_URL)
     settings.database_url = TEST_URL
     return TEST_URL
 
