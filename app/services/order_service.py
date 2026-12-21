@@ -7,6 +7,7 @@ from app.config import settings
 from app.core.cart_hash import cart_hash
 from app.core.guardrails import check_amount, check_cart
 from app.core.lifecycle import OrderTimes, can_cancel, minutes_remaining, status_at, timeline
+from app.core.usual import WINDOW, pick_usual
 from app.errors import DomainError
 from app.models import (
     CancelOut,
@@ -16,6 +17,7 @@ from app.models import (
     PlaceOut,
     PreviewOut,
     Profile,
+    UsualOrder,
 )
 from app.repo import carts, confirmations, orders
 from app.services.cart_service import build_view, hours_check_time, raise_violations
@@ -166,6 +168,11 @@ async def recent(user: Profile, limit: int = 20) -> list[OrderView]:
     async with db.connection() as conn:
         rows = await orders.recent(conn, user.id, limit)
     return [_view(row) for row in rows]
+
+
+async def usual(user: Profile) -> UsualOrder | None:
+    async with db.connection() as conn:
+        return pick_usual(await orders.recent(conn, user.id, WINDOW))
 
 
 async def cancel(user: Profile, order_id: str) -> CancelOut:

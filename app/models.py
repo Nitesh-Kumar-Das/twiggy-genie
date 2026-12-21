@@ -277,3 +277,12 @@ class CancelOut(BaseModel):
     order_id: UUID
     status: str
     cancelled_at: datetime
+
+
+class UsualOrder(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    dish_id: str
+    dish_name: str
+    restaurant_orders: int
+    orders_considered: int

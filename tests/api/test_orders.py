@@ -179,3 +179,17 @@ async def test_A7_cancel_only_while_placed_or_accepted(client, advance_clock) ->
     assert late.status_code == 409 and "PREPARING" in late.json()["error"]["message"]
     tracked = (await client.get(f"/api/orders/{first}", headers=headers)).json()
     assert tracked["status"] == "CANCELLED"
+
+
+async def test_G2_usual_comes_from_placed_orders(client) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    assert (await client.get("/api/me/usual", headers=headers)).json() is None
+    for _ in range(2):
+        await add_item(client, headers, "D0001")
+        pv = (await client.post("/api/orders/preview", headers=headers)).json()
+        await client.post(
+            "/api/orders", json={"confirmation_id": pv["confirmation_id"]}, headers=headers
+        )
+    usual = (await client.get("/api/me/usual", headers=headers)).json()
+    assert (usual["restaurant_id"], usual["dish_id"]) == ("R001", "D0001")
+    assert usual["restaurant_orders"] == 2
