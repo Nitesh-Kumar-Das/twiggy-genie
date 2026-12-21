@@ -19,7 +19,7 @@ from app.models import (
     Profile,
     UsualOrder,
 )
-from app.repo import carts, confirmations, orders
+from app.repo import carts, confirmations, orders, users
 from app.services.cart_service import build_view, hours_check_time, raise_violations
 
 CONFIRMATION_TTL = timedelta(minutes=5)
@@ -42,7 +42,7 @@ def _address(user: Profile) -> dict[str, Any]:
 
 
 def _hash(restaurant_id: str, lines: list, user: Profile) -> str:
-    return cart_hash(restaurant_id, {d.id: q for d, q in lines}, (user.lat, user.lng))
+    return cart_hash(restaurant_id, {d.id: q for d, q in lines}, _address(user))
 
 
 async def preview(user: Profile) -> PreviewOut:
@@ -91,6 +91,7 @@ async def place(user: Profile, confirmation_id: str, acknowledge_total: int | No
             raise DomainError("CONFIRMATION_USED", "This confirmation id was already used.")
         if conf["expires_at"] <= now:
             raise DomainError("CONFIRMATION_EXPIRED", "This confirmation id has expired.")
+        user = user.model_copy(update=await users.lock_restrictions(conn, user.id))
         await carts.lock_cart(conn, user.id, now)
         restaurant, lines = await carts.contents(conn, user.id)
         current = _hash(restaurant.id, lines, user) if restaurant and lines else None

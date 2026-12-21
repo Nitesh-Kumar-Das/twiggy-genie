@@ -66,3 +66,14 @@ async def test_I7_parallel_tightens_keep_every_allergen(client) -> None:
     )
     final = await auth_service.authenticate(token)
     assert (final.diet, final.allergens) == ("jain", ["peanut", "soy"])
+
+
+async def test_I1_place_rechecks_the_stored_profile_not_the_request_snapshot(client) -> None:
+    token = await auth_service.create_eval_user(EvalTokenIn(diet="nonveg", city="Bengaluru"))
+    stale = await auth_service.authenticate(token)
+    await cart_service.add(stale, "D0001", 1, False)
+    preview = await order_service.preview(stale)
+    await profile_service.tighten(stale, "jain", None)
+    with pytest.raises(DomainError) as err:
+        await order_service.place(stale, str(preview.confirmation_id), None)
+    assert err.value.code == "DIET_VIOLATION"
