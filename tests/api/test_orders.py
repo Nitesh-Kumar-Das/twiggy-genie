@@ -1,10 +1,13 @@
 import asyncio
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import psycopg
 import pytest
 
+from app import clock
+from app.config import settings
+from app.core.hours import IST
 from tests.api.helpers import add_item, eval_headers, signup_body
 from tests.conftest import TEST_URL
 
@@ -193,3 +196,22 @@ async def test_G2_usual_comes_from_placed_orders(client) -> None:
     usual = (await client.get("/api/me/usual", headers=headers)).json()
     assert (usual["restaurant_id"], usual["dish_id"]) == ("R001", "D0001")
     assert usual["restaurant_orders"] == 2
+
+
+async def test_I8_restaurant_closing_after_add_blocks_preview_and_place(
+    client, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "enforce_open_hours", True)
+    now = {"t": datetime(2026, 12, 22, 22, 58, tzinfo=IST)}
+    monkeypatch.setattr(clock, "now", lambda: now["t"])
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    assert (await add_item(client, headers, "D0001")).status_code == 200
+    pv = (await client.post("/api/orders/preview", headers=headers)).json()
+    now["t"] = datetime(2026, 12, 22, 23, 1, tzinfo=IST)
+    preview = await client.post("/api/orders/preview", headers=headers)
+    place = await client.post(
+        "/api/orders", json={"confirmation_id": pv["confirmation_id"]}, headers=headers
+    )
+    for response in (preview, place):
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "RESTAURANT_CLOSED"
