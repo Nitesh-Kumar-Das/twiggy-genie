@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.core.diet import diet_allows
-from app.models import Allergen, Diet, Dish, Restaurant
+from app.models import Allergen, Diet, Dish, Restaurant, SearchQuery
 
 
 @dataclass(frozen=True)
@@ -48,3 +48,22 @@ def did_you_mean(query: str, names: Iterable[str]) -> list[str]:
     by_lower = {name.lower(): name for name in names}
     close = difflib.get_close_matches(query.lower(), by_lower, n=3, cutoff=0.5)
     return [by_lower[c] for c in close]
+
+
+def _has_all_words(query: str, text: str) -> bool:
+    text = text.lower()
+    return all(word in text for word in query.lower().split())
+
+
+def matches_request(q: SearchQuery, r: Restaurant, d: Dish, eta_minutes: int) -> bool:
+    checks = (
+        q.query is None
+        or _has_all_words(q.query, d.name)
+        or _has_all_words(q.query, f"{r.name} {r.cuisine}"),
+        not q.veg_only or d.veg_type == "veg",
+        q.max_price is None or d.price <= q.max_price,
+        q.max_eta_minutes is None or eta_minutes <= q.max_eta_minutes,
+        q.min_spice is None or d.spice_level >= q.min_spice,
+        q.max_spice is None or d.spice_level <= q.max_spice,
+    )
+    return all(checks)

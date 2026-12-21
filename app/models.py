@@ -6,6 +6,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 Diet = Literal["jain", "veg", "eggetarian", "nonveg"]
 VegType = Literal["veg", "egg", "nonveg"]
 Allergen = Literal["dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"]
+Cuisine = Literal[
+    "South Indian",
+    "Chinese",
+    "Biryani",
+    "Street Food",
+    "Healthy",
+    "Desserts",
+    "North Indian",
+    "Seafood",
+]
 
 
 class Restaurant(BaseModel):
@@ -98,3 +108,79 @@ class TokenOut(BaseModel):
 class AuthOut(BaseModel):
     token: str
     user: Profile
+
+
+class SearchQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str | None = Field(default=None, max_length=100)
+    cuisine: Cuisine | None = None
+    veg_only: bool = False
+    max_price: int | None = Field(default=None, gt=0)
+    min_rating: float | None = Field(default=None, ge=0, le=5)
+    max_eta_minutes: int | None = Field(default=None, gt=0)
+    min_spice: int | None = Field(default=None, ge=0, le=5)
+    max_spice: int | None = Field(default=None, ge=0, le=5)
+    city: str | None = Field(default=None, max_length=50)
+    include_closed: bool = False
+    limit: int = Field(default=8, ge=1, le=20)
+
+
+class DishSummary(BaseModel):
+    dish_id: str
+    name: str
+    veg_type: VegType
+    jain_friendly: bool
+    spice_level: int
+    allergens: list[Allergen]
+    price: int
+    prep_minutes: int
+    rating: float
+    eta_minutes: int
+
+
+class MenuDish(DishSummary):
+    allowed_for_you: bool
+    blocked_reasons: list[str]
+
+
+class RestaurantInfo(BaseModel):
+    restaurant_id: str
+    name: str
+    city: str
+    cuisine: str
+    rating: float
+    is_open: bool
+    open_hours: str
+    open_now: bool
+    distance_km: float
+    eta_minutes: int
+    description_untrusted: str
+    description_flagged: bool
+
+
+class RestaurantResult(RestaurantInfo):
+    top_dishes: list[DishSummary]
+
+
+class AppliedProfile(BaseModel):
+    diet: Diet
+    allergens: list[Allergen]
+
+
+class HiddenMatch(BaseModel):
+    reason: str
+    count: int
+
+
+class SearchOut(BaseModel):
+    city: str
+    applied_profile: AppliedProfile
+    results: list[RestaurantResult]
+    hidden_matches: list[HiddenMatch]
+    did_you_mean: list[str]
+
+
+class MenuOut(BaseModel):
+    restaurant: RestaurantInfo
+    dishes: list[MenuDish]

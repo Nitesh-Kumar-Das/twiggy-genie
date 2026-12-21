@@ -2,10 +2,12 @@ from app.core.ranking import (
     Match,
     did_you_mean,
     hidden_matches,
+    matches_request,
     profile_reasons,
     sort_matches,
     top_dishes,
 )
+from app.models import SearchQuery
 from tests.unit.dataset import dishes, restaurants
 
 
@@ -61,3 +63,21 @@ def test_did_you_mean_ignores_case() -> None:
     assert (
         did_you_mean("dosa junction 7", ["Dosa Junction 7", "Grill Co 43"])[0] == "Dosa Junction 7"
     )
+
+
+def test_query_words_must_all_match_the_dish_or_the_restaurant() -> None:
+    roll = dishes()["D2302"]
+    biryani_express = next(r for r in restaurants() if r.id == roll.restaurant_id)
+    assert not matches_request(SearchQuery(query="chicken biryani"), biryani_express, roll, 30)
+    assert matches_request(SearchQuery(query="Kathi roll"), biryani_express, roll, 30)
+    assert matches_request(SearchQuery(query="biryani express"), biryani_express, roll, 30)
+
+
+def test_request_filters_are_inclusive_limits() -> None:
+    d = dishes()["D0001"]
+    r = restaurants()[0]
+    assert matches_request(SearchQuery(max_price=d.price, max_eta_minutes=20), r, d, 20)
+    assert not matches_request(SearchQuery(max_price=d.price - 1), r, d, 20)
+    assert not matches_request(SearchQuery(max_eta_minutes=19), r, d, 20)
+    assert matches_request(SearchQuery(min_spice=d.spice_level, max_spice=d.spice_level), r, d, 20)
+    assert not matches_request(SearchQuery(veg_only=True), r, dishes()["D0091"], 20)
