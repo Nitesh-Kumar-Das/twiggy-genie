@@ -1,0 +1,12 @@
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql://twiggy:twiggy@localhost:5432/twiggy"
+    version: str = Field(default="dev", validation_alias="RAILWAY_GIT_COMMIT_SHA")
+
+
+settings = Settings()
