@@ -5,9 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, Token
+from app.errors import DomainError
 from app.models import CancelOut, OrderView, PlaceIn, PlaceOut, PreviewOut
-from app.services import order_service
+from app.services import auth_service, order_service
 
 router = APIRouter(prefix="/api/orders")
 
@@ -46,7 +47,10 @@ async def owned_order(order_id: str, user: CurrentUser) -> OrderView:
 
 @router.get("/{order_id}/events", response_class=EventSourceResponse)
 async def events(
-    order_id: str, user: CurrentUser, first: Annotated[OrderView, Depends(owned_order)]
+    order_id: str,
+    token: Token,
+    user: CurrentUser,
+    first: Annotated[OrderView, Depends(owned_order)],
 ) -> AsyncIterable[ServerSentEvent]:
     view, last = first, None
     while True:
@@ -56,4 +60,8 @@ async def events(
         if view.status in FINAL_STATUSES:
             return
         await asyncio.sleep(POLL_SECONDS)
+        try:
+            user = await auth_service.authenticate(token)
+        except DomainError:
+            return
         view = await order_service.track(user, order_id)

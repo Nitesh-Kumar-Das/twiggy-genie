@@ -67,3 +67,18 @@ async def test_I5_other_users_order_is_404_before_streaming(client) -> None:
     response = await client.get(f"/api/orders/{order_id}/events", headers=other)
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "ORDER_NOT_FOUND"
+
+
+async def test_SEC_stream_ends_when_token_is_revoked(client) -> None:
+    headers, order_id = await placed_order(client)
+
+    async def logout_later() -> None:
+        await asyncio.sleep(0.3)
+        await client.post("/api/auth/logout", headers=headers)
+
+    later = asyncio.create_task(logout_later())
+    response = await asyncio.wait_for(
+        client.get(f"/api/orders/{order_id}/events", headers=headers), timeout=10
+    )
+    await later
+    assert [e["status"] for e in parse_events(response.text)] == ["PLACED"]
