@@ -10,6 +10,9 @@ WORKDIR /app
 RUN useradd --system --no-create-home app
 COPY --from=builder /app/.venv /app/.venv
 COPY app ./app
+COPY db ./db
+COPY scripts ./scripts
+COPY data/raw/restaurants.json data/raw/dishes.json ./data/raw/
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER app
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "python -m scripts.init_db && python -m scripts.seed && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --forwarded-allow-ips '*'"]
