@@ -104,10 +104,10 @@ async def update(user: Profile, dish_id: str, quantity: int) -> CartView:
             found = await carts.set_quantity(conn, user.id, dish_id, quantity)
         if not found:
             raise DomainError("NOT_IN_CART", f"Dish {dish_id} is not in the cart.")
-        _, lines = await carts.contents(conn, user.id)
+        restaurant, lines = await carts.contents(conn, user.id)
         if not lines:
             await carts.set_restaurant(conn, user.id, None, now)
-        return await _view(conn, user)
+        return build_view(user, restaurant, lines)
 
 
 async def clear(user: Profile) -> CartView:
