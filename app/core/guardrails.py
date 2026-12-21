@@ -61,8 +61,9 @@ def check_cart(
 ) -> list[Violation]:
     closed = _closed(restaurant, now)
     found = [closed] if closed else []
+    rules = [v for d in dishes for v in _dish_rules(profile, d)]
     for code in ("DIET_VIOLATION", "ALLERGEN_VIOLATION"):
-        found += [v for d in dishes for v in _dish_rules(profile, d) if v.code == code]
+        found += [v for v in rules if v.code == code]
     return found
 
 

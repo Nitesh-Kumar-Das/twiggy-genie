@@ -25,7 +25,8 @@ def raise_violations(violations: list[Violation], total: int | None = None) -> N
 
 
 def _check_quantity(quantity: int, allow_zero: bool) -> None:
-    if not (0 if allow_zero else 1) <= quantity <= MAX_QUANTITY:
+    minimum = 0 if allow_zero else 1
+    if not minimum <= quantity <= MAX_QUANTITY:
         raise DomainError("QUANTITY_INVALID", f"Quantity {quantity} is out of range.")
 
 
@@ -46,9 +47,10 @@ def build_view(
                 f"CROSS_CITY: {restaurant.name} is in {restaurant.city} but the delivery address "
                 f"is in {user.city}; delivery takes about {eta} minutes."
             )
+    listed = restaurant if lines else None
     return CartView(
-        restaurant_id=restaurant.id if lines and restaurant else None,
-        restaurant_name=restaurant.name if lines and restaurant else None,
+        restaurant_id=listed.id if listed else None,
+        restaurant_name=listed.name if listed else None,
         lines=cart_lines,
         total=total,
         eta_minutes=eta,

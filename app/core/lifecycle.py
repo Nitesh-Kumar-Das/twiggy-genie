@@ -31,11 +31,11 @@ def _at(order: OrderTimes, sim_minutes: int, sim_speed: float) -> datetime:
 
 def timeline(order: OrderTimes, now: datetime, sim_speed: float) -> list[tuple[Status, datetime]]:
     end = now if order.cancelled_at is None else min(now, order.cancelled_at)
-    reached = [
-        (status, at)
-        for status, offset in stage_offsets(order)
-        if (at := _at(order, offset, sim_speed)) <= end or offset == 0
-    ]
+    reached: list[tuple[Status, datetime]] = []
+    for status, offset in stage_offsets(order):
+        at = _at(order, offset, sim_speed)
+        if offset == 0 or at <= end:
+            reached.append((status, at))
     if order.cancelled_at is not None:
         reached.append(("CANCELLED", order.cancelled_at))
     return reached
