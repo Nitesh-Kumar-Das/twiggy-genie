@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from app.errors import DomainError
@@ -52,3 +54,15 @@ async def test_I1_I7_tightened_profile_blocks_preview(client) -> None:
     with pytest.raises(DomainError) as err:
         await order_service.preview(user)
     assert err.value.code == "DIET_VIOLATION"
+
+
+async def test_I7_parallel_tightens_keep_every_allergen(client) -> None:
+    token = await auth_service.create_eval_user(EvalTokenIn(diet="veg", city="Bengaluru"))
+    user = await auth_service.authenticate(token)
+    await asyncio.gather(
+        profile_service.tighten(user, None, ["peanut"]),
+        profile_service.tighten(user, None, ["soy"]),
+        profile_service.tighten(user, "jain", None),
+    )
+    final = await auth_service.authenticate(token)
+    assert (final.diet, final.allergens) == ("jain", ["peanut", "soy"])

@@ -47,13 +47,14 @@ async def update(user_id: UUID, data: ProfileIn) -> Profile:
 
 async def tighten(user: Profile, diet: Diet | None, allergens: list[str] | None) -> Profile:
     added = checked_allergens(allergens or [])
-    new_diet = user.diet if diet is None else diet
-    if stricter_diet(new_diet, user.diet) != new_diet:
-        raise DomainError(
-            "CANNOT_LOOSEN",
-            f"Diet {new_diet} is looser than this user's current diet {user.diet}; tools can "
-            "only make dietary restrictions stricter.",
-        )
-    merged = sorted(set(user.allergens) | set(added))
     async with db.connection() as conn:
+        current = await users.lock_restrictions(conn, user.id)
+        new_diet = current["diet"] if diet is None else diet
+        if stricter_diet(new_diet, current["diet"]) != new_diet:
+            raise DomainError(
+                "CANNOT_LOOSEN",
+                f"Diet {new_diet} is looser than this user's current diet {current['diet']}; "
+                "tools can only make dietary restrictions stricter.",
+            )
+        merged = sorted(set(current["allergens"]) | set(added))
         return Profile(**await users.set_restrictions(conn, user.id, new_diet, merged))
