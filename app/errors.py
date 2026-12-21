@@ -1,4 +1,9 @@
 STATUS: dict[str, int] = {
+    "UNAUTHORIZED": 401,
+    "INVALID_CREDENTIALS": 401,
+    "EMAIL_TAKEN": 409,
+    "UNKNOWN_CITY": 422,
+    "RATE_LIMITED": 429,
     "RESTAURANT_NOT_FOUND": 404,
     "DISH_NOT_FOUND": 404,
     "ORDER_NOT_FOUND": 404,
@@ -21,6 +26,13 @@ STATUS: dict[str, int] = {
 }
 
 HINTS: dict[str, str] = {
+    "UNAUTHORIZED": "Send Authorization: Bearer <token>. Get a token from POST /api/auth/login "
+    "or POST /api/eval/token.",
+    "INVALID_CREDENTIALS": "Check the email and password, or create an account with "
+    "POST /api/auth/signup.",
+    "EMAIL_TAKEN": "Log in with POST /api/auth/login, or sign up with a different email.",
+    "UNKNOWN_CITY": "Use one of: Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune.",
+    "RATE_LIMITED": "Too many requests from this address. Wait a minute and try again.",
     "RESTAURANT_NOT_FOUND": "Use a restaurant_id from search_restaurants results.",
     "DISH_NOT_FOUND": "Use a dish_id from search_restaurants or get_menu results.",
     "ORDER_NOT_FOUND": "Call track_order without an order_id to see the user's latest order.",

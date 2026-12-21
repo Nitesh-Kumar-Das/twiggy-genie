@@ -1,11 +1,13 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app import db
-from app.api import health
+from app.api import auth, health, me
 from app.config import settings
+from app.errors import DomainError
 
 
 @asynccontextmanager
@@ -19,3 +21,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 app.include_router(health.router)
+app.include_router(auth.router)
+app.include_router(me.router)
+
+
+@app.exception_handler(DomainError)
+async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
+    return JSONResponse(exc.body(), status_code=exc.status, headers=headers)

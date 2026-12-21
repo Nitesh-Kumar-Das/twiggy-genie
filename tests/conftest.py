@@ -1,6 +1,7 @@
 import asyncio
 import os
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from datetime import timedelta
 
 import httpx
 import psycopg
@@ -8,6 +9,8 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from app import clock
+from app.api.ratelimit import eval_limit, login_limit
 from app.config import settings
 from app.main import app, lifespan
 from scripts.init_db import apply_schema
@@ -60,3 +63,19 @@ async def client(database: str) -> AsyncIterator[httpx.AsyncClient]:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
             yield c
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits() -> None:
+    eval_limit.hits.clear()
+    login_limit.hits.clear()
+
+
+@pytest.fixture
+def advance_clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[timedelta], None]:
+    real_now = clock.now
+
+    def advance(by: timedelta) -> None:
+        monkeypatch.setattr(clock, "now", lambda: real_now() + by)
+
+    return advance

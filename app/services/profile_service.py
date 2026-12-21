@@ -1,0 +1,44 @@
+from typing import Any
+from uuid import UUID
+
+from app import db
+from app.core.eta import CITY_POINTS
+from app.core.synonyms import normalise_allergens, normalise_city
+from app.errors import DomainError
+from app.models import Profile, ProfileIn
+from app.repo import users
+
+
+def checked_city(value: str) -> str:
+    try:
+        return normalise_city(value)
+    except ValueError:
+        raise DomainError("UNKNOWN_CITY", f"City {value!r} is not served.") from None
+
+
+def checked_allergens(values: list[str]) -> list[str]:
+    try:
+        return normalise_allergens(values)
+    except ValueError as e:
+        raise DomainError("UNKNOWN_ALLERGEN", f"Rejected: {e}.") from None
+
+
+def profile_fields(data: ProfileIn) -> dict[str, Any]:
+    city = checked_city(data.city)
+    lat, lng = (data.lat, data.lng) if data.lat is not None else CITY_POINTS[city]
+    return {
+        "name": data.name,
+        "city": city,
+        "address_text": data.address_text,
+        "lat": lat,
+        "lng": lng,
+        "diet": data.diet,
+        "allergens": checked_allergens(data.allergens),
+        "default_budget": data.default_budget,
+    }
+
+
+async def update(user_id: UUID, data: ProfileIn) -> Profile:
+    fields = profile_fields(data)
+    async with db.connection() as conn:
+        return Profile(**await users.update_profile(conn, user_id, fields))
