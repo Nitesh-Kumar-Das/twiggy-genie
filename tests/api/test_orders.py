@@ -247,3 +247,37 @@ async def test_I8_restaurant_closing_after_add_blocks_preview_and_place(
     for response in (preview, place):
         assert response.status_code == 422
         assert response.json()["error"]["code"] == "RESTAURANT_CLOSED"
+
+
+async def test_I5_cannot_cancel_another_users_order(client) -> None:
+    headers, pv = await ready(client)
+    order_id = (await place(client, headers, pv["confirmation_id"])).json()["order_id"]
+    other = await eval_headers(client, diet="veg", city="Bengaluru")
+    response = await client.post(f"/api/orders/{order_id}/cancel", headers=other)
+    assert response.status_code == 404 and code(response) == "ORDER_NOT_FOUND"
+    mine = (await client.get(f"/api/orders/{order_id}", headers=headers)).json()
+    assert mine["status"] != "CANCELLED"
+
+
+@pytest.mark.parametrize("extra", [{"address": "1 Evil St"}, {"user_id": str(uuid.uuid4())}])
+async def test_I4_I5_ordering_requests_reject_address_and_user_id(client, extra) -> None:
+    headers, pv = await ready(client)
+    item = {"dish_id": "D0001", "quantity": 1, **extra}
+    responses = [
+        await client.post("/api/cart/items", json=item, headers=headers),
+        await client.patch("/api/cart/items/D0001", json={"quantity": 2, **extra}, headers=headers),
+        await place(client, headers, pv["confirmation_id"], **extra),
+    ]
+    assert [r.status_code for r in responses] == [422, 422, 422]
+    assert (await client.get("/api/orders", headers=headers)).json() == []
+
+
+async def test_I1_allergen_added_after_add_blocks_preview(client) -> None:
+    signup = await client.post("/api/auth/signup", json=signup_body(allergens=[], diet="veg"))
+    headers = {"Authorization": f"Bearer {signup.json()['token']}"}
+    assert (await add_item(client, headers, "D0156")).status_code == 200
+    profile = signup_body(allergens=["peanut"], diet="veg")
+    del profile["email"], profile["password"]
+    assert (await client.put("/api/me", json=profile, headers=headers)).status_code == 200
+    response = await preview(client, headers)
+    assert response.status_code == 422 and code(response) == "ALLERGEN_VIOLATION"
