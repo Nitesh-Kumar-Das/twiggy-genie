@@ -36,3 +36,14 @@ async def update_profile(
         {**fields, "user_id": user_id},
     )
     return await cur.fetchone()
+
+
+async def set_restrictions(
+    conn: AsyncConnection, user_id: UUID, diet: str, allergens: list[str]
+) -> dict[str, Any]:
+    cur = await conn.execute(
+        "UPDATE users SET diet = %s, allergens = %s WHERE id = %s RETURNING id, email, name,"
+        " city, address_text, lat, lng, diet, allergens, default_budget, is_eval",
+        (diet, allergens, user_id),
+    )
+    return await cur.fetchone()
