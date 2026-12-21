@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app import db
 from app.api import auth, health, me
+from app.api import eval as eval_api
 from app.config import settings
 from app.errors import DomainError
 
@@ -23,6 +24,7 @@ app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(me.router)
+app.include_router(eval_api.router)
 
 
 @app.exception_handler(DomainError)

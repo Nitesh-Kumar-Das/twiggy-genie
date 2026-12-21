@@ -3,7 +3,7 @@ import hashlib
 import secrets
 from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from argon2 import PasswordHasher
@@ -11,10 +11,11 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from psycopg import AsyncConnection
 
 from app import clock, db
+from app.core.eta import CITY_POINTS
 from app.errors import DomainError
-from app.models import AuthOut, Profile, SignupIn
+from app.models import AuthOut, EvalTokenIn, Profile, SignupIn
 from app.repo import tokens, users
-from app.services.profile_service import profile_fields
+from app.services.profile_service import checked_allergens, checked_city, profile_fields
 
 TOKEN_TTL = timedelta(days=7)
 EVAL_TOKEN_TTL = timedelta(hours=24)
@@ -80,3 +81,23 @@ async def authenticate(token: str) -> Profile:
     if row is None:
         raise DomainError("UNAUTHORIZED", "The bearer token is missing, invalid or expired.")
     return Profile(**row)
+
+
+async def create_eval_user(data: EvalTokenIn) -> str:
+    city = checked_city(data.city)
+    lat, lng = CITY_POINTS[city]
+    fields = {
+        "email": f"eval-{uuid4().hex}@eval.twiggy.invalid",
+        "pw_hash": None,
+        "name": "Eval User",
+        "city": city,
+        "address_text": f"{city} city centre",
+        "lat": lat,
+        "lng": lng,
+        "diet": data.diet,
+        "allergens": checked_allergens(data.allergens or []),
+        "default_budget": data.budget or 500,
+        "is_eval": True,
+    }
+    token, _ = await _create_user(fields, EVAL_TOKEN_TTL)
+    return token
