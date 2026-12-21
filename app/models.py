@@ -184,3 +184,36 @@ class SearchOut(BaseModel):
 class MenuOut(BaseModel):
     restaurant: RestaurantInfo
     dishes: list[MenuDish]
+
+
+class CartLine(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+    unit_price: int
+    line_total: int
+
+
+class CartView(BaseModel):
+    restaurant_id: str | None
+    restaurant_name: str | None
+    lines: list[CartLine]
+    total: int
+    eta_minutes: int | None
+    over_budget: bool
+    requires_amount_ack: bool
+    warnings: list[str]
+
+
+class AddItemIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dish_id: str = Field(pattern=r"^D\d{4}$")
+    quantity: int = 1
+    replace_cart: bool = False
+
+
+class UpdateItemIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    quantity: int

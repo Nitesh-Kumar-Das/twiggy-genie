@@ -34,3 +34,7 @@ async def search(client: httpx.AsyncClient, headers: dict[str, str], **params: A
     response = await client.get("/api/restaurants", params=params, headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+async def add_item(client: httpx.AsyncClient, headers: dict[str, str], dish_id: str, **body: Any):
+    return await client.post("/api/cart/items", json={"dish_id": dish_id, **body}, headers=headers)

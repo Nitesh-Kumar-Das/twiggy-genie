@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app import db
-from app.api import auth, catalog, health, me
+from app.api import auth, cart, catalog, health, me
 from app.api import eval as eval_api
 from app.config import settings
 from app.errors import DomainError
@@ -25,6 +25,7 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(me.router)
 app.include_router(catalog.router)
+app.include_router(cart.router)
 app.include_router(eval_api.router)
 
 
