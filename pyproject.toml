@@ -33,6 +33,7 @@ select = ["E", "F", "I", "B", "UP", "S"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
 "scripts/check_sensitive.py" = ["S603"]
+"evals/run_control.py" = ["S603"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

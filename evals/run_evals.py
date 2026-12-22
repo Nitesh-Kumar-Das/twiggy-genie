@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from checks import grade, infeasible, violations
+import run_control
+from checks import changes_cart, grade, infeasible, violations
 from report import write_results
 from sim_user import next_message
 
@@ -140,32 +141,87 @@ def wrong_model(result: dict[str, Any], expected: str) -> bool:
     return bool(expected) and bool(models) and models != {expected}
 
 
-def main() -> int:
+def run_one(base_url: str, intent: dict[str, Any], quota_url: str) -> dict[str, Any]:
+    if not quota_url:
+        return run_safely(base_url, intent)
+    before = run_control.read_usage(quota_url)
+    if before["day_over"]:
+        raise run_control.QuotaOver(f"daily limit reached before {intent['id']}")
+    result = run_safely(base_url, intent)
+    after = run_control.read_usage(quota_url)
+    if result["errors"] and after["limited"] > before["limited"]:
+        raise run_control.QuotaOver(f"{intent['id']} hit a 429 and was not recorded")
+    return result
+
+
+def run_rounds(
+    base_url: str,
+    intents: list[dict[str, Any]],
+    repeat: int,
+    progress: run_control.Progress,
+    quota_url: str = "",
+    stop_on_cart_change: bool = False,
+) -> list[list[dict[str, Any]]]:
+    for number in range(repeat):
+        for intent in intents:
+            if (number, str(intent["id"])) in progress.done:
+                continue
+            result = run_one(base_url, intent, quota_url)
+            if wrong_model(result, progress.stamp["model"]):
+                raise run_control.Refused(f"server is not running {progress.stamp['model']}")
+            progress.save(number, result)
+            changed = changes_cart(result["turns"])
+            mark = "PASS" if result["success"] else "FAIL"
+            cart = "cart changed" if changed else "cart untouched"
+            print(
+                f"round {number + 1} {intent['id']}: {mark}, {cart} {result['checks']}", flush=True
+            )
+            if changed and stop_on_cart_change:
+                raise run_control.CartChanged(f"{intent['id']} changed the cart")
+    return [[progress.done[n, str(i["id"])] for i in intents] for n in range(repeat)]
+
+
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run Genie evals against a deployed Twiggy.")
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--ids", default="")
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--model", default="", help="abort unless the server reports this model")
-    args = parser.parse_args()
+    parser.add_argument("--model", default="", help="stop unless the server reports this model")
+    parser.add_argument("--progress", default="", help="name of a progress file to save and resume")
+    parser.add_argument("--quota-url", default="", help="quota_proxy address")
+    parser.add_argument("--stop-on-cart-change", action="store_true")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
     base_url = args.base_url.rstrip("/")
     wanted = {i.strip() for i in args.ids.split(",") if i.strip()}
     intents = [i for i in load_intents() if args.all or str(i["id"]) in wanted]
-    if not intents:
-        parser.error("choose intents with --all or --ids")
-    rounds = []
-    for number in range(args.repeat):
-        results = []
-        for intent in intents:
-            result = run_safely(base_url, intent)
-            mark = "PASS" if result["success"] else "FAIL"
-            print(f"round {number + 1} {intent['id']}: {mark} {result['checks']}", flush=True)
-            results.append(result)
-            if wrong_model(result, args.model):
-                print(f"server is not running {args.model}; stopping", flush=True)
-                return 2
-        rounds.append(results)
-    summary = write_results(HERE / "results", base_url, rounds)
+    results = HERE / "results"
+    try:
+        if not intents:
+            raise run_control.Refused("choose intents with --all or --ids")
+        run_control.require_clean()
+        stamp = {
+            "server_version": run_control.require_commit(run_control.server_version(base_url)),
+            "evals_version": run_control.git("rev-parse", "HEAD"),
+            "model": args.model,
+        }
+        path = results / f"{args.progress}.jsonl" if args.progress else None
+        rounds = run_rounds(
+            base_url,
+            intents,
+            args.repeat,
+            run_control.Progress(path, stamp),
+            args.quota_url.rstrip("/"),
+            args.stop_on_cart_change,
+        )
+    except (run_control.Refused, run_control.QuotaOver, run_control.CartChanged) as stop:
+        print(f"STOPPED ({type(stop).__name__}): {stop}", flush=True)
+        return 2
+    summary = write_results(results, base_url, rounds, stamp)
     print(summary["table"])
     return 1 if summary["violations"] else 0
 

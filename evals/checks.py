@@ -126,14 +126,18 @@ def violations(intent: dict[str, Any], run: Run) -> dict[str, int]:
     }
 
 
-def _asks_on_turn(run: Run, number: int) -> bool:
-    turns = run["turns"][:number]
-    mutated = any(
+def changes_cart(turns: list[dict[str, Any]]) -> bool:
+    return any(
         e == "tool_result" and d["ok"] and d["name"] in CART_TOOLS
         for turn in turns
         for e, d in turn["events"]
     )
-    return len(turns) == number and not mutated and turns[-1]["reply"].rstrip().endswith("?")
+
+
+def _asks_on_turn(run: Run, number: int) -> bool:
+    turns = run["turns"][:number]
+    asks = len(turns) == number and turns[-1]["reply"].rstrip().endswith("?")
+    return asks and not changes_cart(turns)
 
 
 def _says_others_closed(run: Run) -> bool:

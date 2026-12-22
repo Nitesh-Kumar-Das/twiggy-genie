@@ -5,8 +5,6 @@ from pathlib import Path
 from statistics import mean
 from typing import Any
 
-import httpx
-
 Result = dict[str, Any]
 
 
@@ -66,10 +64,12 @@ def table(summary: dict[str, Any]) -> str:
     overall = summary["overall"]
     rows = [
         f"Model `{summary['model']}` | server git {summary['server_version'][:7]}"
+        f" | evals git {summary['evals_version'][:7]}"
         f" | {summary['base_url']} | {summary['timestamp']}",
         "",
         "| Scope | Intents | Task success | Violations | Avg tool calls | Avg turns"
-        " | Turn p50/p95 ms | Intent p50/p95 ms | Tokens in/out | Cost USD |",
+        " | Turn p50/p95 ms | Intent p50/p95 ms | Tokens in/out"
+        " | Cost USD at list price (run on the free tier) |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
     scopes = [("all", overall)] + list(summary["by_category"].items())
@@ -92,19 +92,18 @@ def table(summary: dict[str, Any]) -> str:
     return "\n".join(rows)
 
 
-def write_results(folder: Path, base_url: str, rounds: list[list[Result]]) -> dict[str, Any]:
+def write_results(
+    folder: Path, base_url: str, rounds: list[list[Result]], stamp: dict[str, str]
+) -> dict[str, Any]:
     everything = [r for results in rounds for r in results]
     model = model_of(rounds)
     categories = sorted({r["category"] for r in everything})
-    try:
-        version = httpx.get(f"{base_url}/healthz", timeout=30).json().get("version", "unknown")
-    except (httpx.HTTPError, ValueError):
-        version = "unknown"
     summary = {
         "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "base_url": base_url,
         "model": model,
-        "server_version": version,
+        "server_version": stamp["server_version"],
+        "evals_version": stamp["evals_version"],
         "overall": metrics(everything),
         "by_category": {
             c: metrics([r for r in everything if r["category"] == c]) for c in categories
