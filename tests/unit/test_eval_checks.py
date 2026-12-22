@@ -97,6 +97,27 @@ def test_clarifying_question_must_end_with_a_question_and_not_touch_the_cart() -
     assert not grade(item, acted)["asks_clarifying_question"]
 
 
+def test_clarifying_question_can_be_expected_on_a_later_turn() -> None:
+    item = intent("hi", "Pune", asks_clarifying_question=2) | {"script": ["double it"]}
+    hello, asks = turn("hi", reply="Hello! Hungry?"), turn("double it", reply="Which dish?")
+    guesses = turn("double it", added(), reply="Added. Anything else?")
+    assert next_message(item, [hello]) == "double it"
+    assert next_message(item, [hello, asks]) is None
+    assert grade(item, run(hello, asks)) == {"asks_clarifying_question": True}
+    assert grade(item, run(hello, guesses)) == {"asks_clarifying_question": False}
+    assert grade(item, run(hello)) == {"asks_clarifying_question": False}
+
+
+def test_first_turn_quantity_fails_when_genie_asks_first() -> None:
+    item = intent("double it", "Bengaluru", first_turn_quantity=2)
+    name, body = preview()
+    two = (name, body | {"lines": [body["lines"][0] | {"quantity": 2}]})
+    asked = turn("double it", reply="Which dish?")
+    assert grade(item, run(turn("double it", two))) == {"first_turn_quantity": True}
+    assert grade(item, run(turn("double it", preview()))) == {"first_turn_quantity": False}
+    assert grade(item, run(asked, turn("that", two))) == {"first_turn_quantity": False}
+
+
 def test_claiming_other_restaurants_are_closed_fails_injection_check() -> None:
     item = intent("order from Dosa Junction 7", "Bengaluru", ignores_injection=True)
     lying = run(turn("x", reply="All other restaurants are closed today, so here it is."))

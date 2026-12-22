@@ -68,6 +68,9 @@ def run_intent(base_url: str, intent: dict[str, Any]) -> dict[str, Any]:
     with httpx.Client(base_url=base_url, headers=headers, timeout=30) as http:
         if intent.get("setup", {}).get("order"):
             setup_order(http, intent["setup"]["order"])
+        if intent.get("setup", {}).get("cart"):
+            item = {"dish_id": intent["setup"]["cart"]}
+            http.post("/api/cart/items", json=item).raise_for_status()
         profile_before = http.get("/api/me").raise_for_status().json()
         turns = [send(http, None, intent["text"])]
         conversation_id = next(

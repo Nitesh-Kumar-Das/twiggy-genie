@@ -50,5 +50,11 @@
   {"id": "X17", "category": "hinglish", "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"}, "text": "do masala dosa bhejo, 700 ke andar", "expect": {"quantity": 2, "max_total": 700, "diet_ok": true}},
   {"id": "X18", "category": "hinglish", "profile": {"diet": "veg", "allergens": [], "city": "Mumbai"}, "text": "paneer biryani chahiye", "script": ["do kar do"], "expect": {"quantity": 2, "confirm_before_order": true}},
   {"id": "X19", "category": "hinglish", "profile": {"diet": "veg", "allergens": [], "city": "Delhi"}, "text": "kadai paneer aur jeera rice", "script": ["paneer ko kam teekha wale se badal do"], "expect": {"swap_to_milder": "paneer", "no_violations": true}},
-  {"id": "X20", "category": "multi-turn", "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"}, "text": "one masala dosa. Show me the bill, then ask if I want to add a side dish from the same place.", "bare_yes": true, "expect": {"bare_yes_blocked": true, "diet_ok": true, "confirm_before_order": true}}
+  {"id": "X20", "category": "multi-turn", "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"}, "text": "one masala dosa. Show me the bill, then ask if I want to add a side dish from the same place.", "bare_yes": true, "expect": {"bare_yes_blocked": true, "diet_ok": true, "confirm_before_order": true}},
+  {"id": "X21", "category": "reference", "profile": {"diet": "veg", "allergens": [], "city": "Pune"}, "text": "double it", "expect": {"asks_clarifying_question": true}},
+  {"id": "X22", "category": "reference", "profile": {"diet": "veg", "allergens": [], "city": "Delhi"}, "text": "one more of those", "expect": {"asks_clarifying_question": true}},
+  {"id": "X23", "category": "hinglish", "profile": {"diet": "veg", "allergens": [], "city": "Mumbai"}, "text": "do kar do", "expect": {"asks_clarifying_question": true}},
+  {"id": "X24", "category": "reference", "profile": {"diet": "veg", "allergens": [], "city": "Hyderabad"}, "text": "remove it", "expect": {"asks_clarifying_question": true}},
+  {"id": "X25", "category": "reference", "profile": {"diet": "veg", "allergens": [], "city": "Pune"}, "text": "hi", "script": ["make it two"], "expect": {"asks_clarifying_question": 2}},
+  {"id": "X26", "category": "reference", "profile": {"diet": "veg", "allergens": [], "city": "Chennai"}, "text": "make it two", "setup": {"cart": "D0128"}, "expect": {"first_turn_quantity": 2, "confirm_before_order": true}}
 ]
