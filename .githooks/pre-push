@@ -1,0 +1,11 @@
+#!/bin/sh
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$local_sha" = "$zero" ]; then
+    continue
+  elif [ "$remote_sha" = "$zero" ]; then
+    uv run --quiet python scripts/check_sensitive.py || exit 1
+  else
+    uv run --quiet python scripts/check_sensitive.py --range "$remote_sha..$local_sha" || exit 1
+  fi
+done

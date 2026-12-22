@@ -1,4 +1,11 @@
 .env
+.env.*
+docs/
+CLAUDE.md
+AGENTS.md
+.claude/
+*.pem
+*.key
 .venv/
 __pycache__/
 *.pyc

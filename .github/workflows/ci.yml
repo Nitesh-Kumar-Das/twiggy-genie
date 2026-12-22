@@ -5,6 +5,25 @@ on:
   pull_request:
 
 jobs:
+  sensitive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: No sensitive files or secrets in tracked files
+        run: python3 scripts/check_sensitive.py
+      - name: No secrets in the pushed commits
+        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        env:
+          RANGE: ${{ github.event.before }}..${{ github.sha }}
+        run: python3 scripts/check_sensitive.py --range "$RANGE"
+      - name: No secrets in the pull request commits
+        if: github.event_name == 'pull_request'
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/check_sensitive.py --range "$RANGE"
+
   test:
     runs-on: ubuntu-latest
     services:
@@ -30,5 +49,3 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
-      - name: No secrets in the repo
-        run: "! git grep -nE '(sk-[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35})'"
