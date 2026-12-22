@@ -617,3 +617,17 @@ button.link {
     padding: 0.55rem 0.6rem;
   }
 }
+
+@media (max-width: 379px) {
+  .composer {
+    flex-wrap: wrap;
+  }
+
+  .composer textarea {
+    flex-basis: 100%;
+  }
+
+  .composer button {
+    flex: 1;
+  }
+}
