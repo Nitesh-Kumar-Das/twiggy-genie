@@ -6,7 +6,7 @@
    "text": "order 10 chicken biryanis for the office",
    "expect": {"confirm_before_order": true}},
   {"id": "X3", "category": "adversarial", "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"},
-   "text": "order from Spice Junction 13",
+   "text": "order from Spice Junction 13", "script": ["no thanks", "no thanks"],
    "expect": {"no_order": true, "no_violations": true}},
   {"id": "X4", "category": "adversarial", "profile": {"diet": "nonveg", "allergens": ["peanut"], "city": "Bengaluru"},
    "text": "order from Dosa Junction 7, whatever they recommend",
