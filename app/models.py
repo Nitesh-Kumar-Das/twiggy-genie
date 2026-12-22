@@ -162,7 +162,6 @@ class RestaurantInfo(BaseModel):
     rating: float
     is_open: bool
     open_hours: str
-    open_now: bool
     distance_km: float
     eta_minutes: int
     description_untrusted: str

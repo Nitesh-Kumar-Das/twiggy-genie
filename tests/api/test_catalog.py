@@ -51,7 +51,7 @@ async def test_I8_closed_hidden_by_default_and_blocked_on_menu(client) -> None:
     assert "R013" not in ids and len(ids) == BLR_OPEN
     body = await search(client, headers, include_closed=True, limit=20)
     r013 = next(r for r in body["results"] if r["restaurant_id"] == "R013")
-    assert r013["is_open"] is False and r013["open_now"] is False
+    assert r013["is_open"] is False and "open_now" not in r013
     menu = (await client.get("/api/restaurants/R013/menu", headers=headers)).json()
     assert not any(d["allowed_for_you"] for d in menu["dishes"])
     assert all("restaurant is closed" in d["blocked_reasons"] for d in menu["dishes"])
@@ -138,12 +138,15 @@ async def test_A4_open_hours_enforced_only_when_enabled(client, monkeypatch) -> 
     monkeypatch.setattr(clock, "now", lambda: datetime(2026, 12, 22, 3, 0, tzinfo=IST))
     body = await search(client, headers, limit=20)
     assert len(body["results"]) == BLR_OPEN
-    assert not any(r["open_now"] for r in body["results"])
+    assert all(r["is_open"] and "open_now" not in r for r in body["results"])
+    rid = body["results"][0]["restaurant_id"]
+    info = (await client.get(f"/api/restaurants/{rid}/menu", headers=headers)).json()["restaurant"]
+    assert info["is_open"] and "open_now" not in info
     monkeypatch.setattr(settings, "enforce_open_hours", True)
     assert (await search(client, headers, limit=20))["results"] == []
     monkeypatch.setattr(clock, "now", lambda: datetime(2026, 12, 22, 1, 0, tzinfo=IST))
     late = (await search(client, headers, city="Mumbai", limit=20))["results"]
-    assert late and all(r["open_hours"] == "18:00-02:00" and r["open_now"] for r in late)
+    assert late and all(r["open_hours"] == "18:00-02:00" and r["is_open"] for r in late)
 
 
 async def test_dish_query_returns_only_matching_dishes(client) -> None:
