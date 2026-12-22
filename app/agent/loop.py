@@ -13,7 +13,7 @@ from app.agent import events, gate
 from app.agent.events import Event
 from app.agent.gate import Message
 from app.agent.llm import Reply, cost_usd
-from app.agent.prompt import SYSTEM_PROMPT, context_block
+from app.agent.prompt import NOTHING_TO_REFER_TO, SYSTEM_PROMPT, context_block
 from app.config import settings
 
 log = logging.getLogger(__name__)
@@ -61,12 +61,16 @@ def _error_text(code: str, message: str) -> str:
     return json.dumps({"error": {"code": code, "message": message}})
 
 
-async def _context(mcp: ToolRunner, usual: str) -> Message:
+async def _context(mcp: ToolRunner, turn: Turn) -> Message:
     profile_ok, profile = await mcp.call("get_profile", {})
     cart_ok, cart = await mcp.call("view_cart", {})
     if not (profile_ok and cart_ok):
         log.warning("context tools failed: profile=%s cart=%s", profile[:200], cart[:200])
-    return {"role": "system", "content": context_block(profile, cart, usual, clock.now())}
+    content = context_block(profile, cart, turn.usual, clock.now())
+    nothing_before = not turn.history and turn.usual == "none"
+    if nothing_before and cart_ok and not json.loads(cart)["lines"]:
+        content += f"\n\n{NOTHING_TO_REFER_TO}"
+    return {"role": "system", "content": content}
 
 
 async def _run_tool(
@@ -184,7 +188,7 @@ async def run_turn(
     llm: ChatModel, mcp: ToolRunner, turn: Turn, messages: list[Message]
 ) -> AsyncIterator[Event]:
     started = time.monotonic()
-    system = [{"role": "system", "content": SYSTEM_PROMPT}, await _context(mcp, turn.usual)]
+    system = [{"role": "system", "content": SYSTEM_PROMPT}, await _context(mcp, turn)]
     tools = await mcp.openai_tools()
     messages.append({"role": "user", "content": turn.user_message})
     prompt_tokens = completion_tokens = tool_calls = 0

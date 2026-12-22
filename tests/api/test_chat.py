@@ -3,6 +3,7 @@ from openai import APIConnectionError
 
 from app.agent.gate import BLOCKED
 from app.agent.loop import EMPTY_REPLY
+from app.agent.prompt import NOTHING_TO_REFER_TO
 from app.api.chat import TURN_FAILED
 from app.config import settings
 from tests.api.chat_helpers import chat, last_preview_id, named, say, script, use
@@ -76,6 +77,29 @@ async def test_G2_context_block_carries_the_usual_order(client, script) -> None:
     usual_line = next(line for line in context.splitlines() if line.startswith("Usual: "))
     assert usual["dish_name"] in usual_line and usual["restaurant_name"] in usual_line
     assert '"dish_id":"D0001"' in usual_line
+    assert NOTHING_TO_REFER_TO not in context
+
+
+async def test_M4_3_first_message_with_nothing_to_refer_to_says_so(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    llm = script([say("Which dish?"), say("Which dish?")])
+
+    events = await chat(client, headers, message="double it")
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+    await chat(client, headers, conversation_id=conversation_id, message="double it")
+
+    assert llm.seen[0][1]["content"].endswith(NOTHING_TO_REFER_TO)
+    assert NOTHING_TO_REFER_TO not in llm.seen[1][1]["content"]
+
+
+async def test_M4_3_a_cart_item_is_something_to_refer_to(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    await add_item(client, headers, "D0001")
+    llm = script([say("ok")])
+
+    await chat(client, headers, message="double it")
+
+    assert NOTHING_TO_REFER_TO not in llm.seen[0][1]["content"]
 
 
 async def test_I11_preview_then_yes_places_order(client, script) -> None:
