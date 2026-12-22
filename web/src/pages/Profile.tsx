@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { ALLERGENS, CITIES, DIET_LABELS, DIETS, type Profile, type ProfileFields, api } from '../api'
+import RecentOrders from '../components/RecentOrders'
 
 type FormProps = { value: ProfileFields; onChange: (value: ProfileFields) => void }
 
@@ -121,6 +122,7 @@ export default function ProfilePage({ me, onSaved }: Props) {
         {status && <p role="status">{status}</p>}
         <button disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
       </form>
+      <RecentOrders />
     </div>
   )
 }

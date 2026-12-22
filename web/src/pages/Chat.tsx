@@ -11,11 +11,13 @@ import {
   send,
 } from '../api'
 import CartPanel from '../components/CartPanel'
-import MessageList, { type ChatItem, type PreviewState } from '../components/MessageList'
+import MessageList, { type ChatItem } from '../components/MessageList'
 import type { ToolResult } from '../components/TraceCard'
+import { previewState } from '../preview'
 import { readEvents, type SseEvent, textChunks } from '../sse'
 
-const CART_CHANGES = new Set(['add_to_cart', 'update_cart_item', 'clear_cart'])
+const DROPPED =
+  'The connection dropped before Genie finished. Check your cart, and Recent orders on your Profile page, before you retry.'
 const EXAMPLES = ['A paneer dish under ₹250', 'A dosa that arrives in 40 minutes', 'Spicy noodles for two under ₹600']
 
 type EventData = {
@@ -86,20 +88,20 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
 
   async function talk(message: string, confirm = false) {
     setBusy(true)
-    add({ kind: 'user', text: confirm ? 'Place this order.' : message })
+    add({ kind: 'user', text: confirm ? 'Place this order.' : message, confirm })
+    let started = false
     let finished = false
     try {
       const conversation_id = localStorage.getItem(CONVERSATION_KEY) ?? undefined
       const res = await send('/api/chat', 'POST', { conversation_id, message: confirm ? '' : message, confirm })
+      started = true
       for await (const event of readEvents(textChunks(res))) {
         handle(event)
         if (event.event === 'done' || event.event === 'error') finished = true
       }
-      if (!finished) {
-        add({ kind: 'error', text: 'The connection dropped before Genie finished. Check your cart and orders before you retry.' })
-      }
+      if (!finished) add({ kind: 'error', text: DROPPED })
     } catch (err) {
-      add({ kind: 'error', text: (err as Error).message })
+      add({ kind: 'error', text: started ? DROPPED : (err as Error).message })
     } finally {
       setBusy(false)
       refreshCart()
@@ -119,19 +121,6 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
       event.preventDefault()
       event.currentTarget.form?.requestSubmit()
     }
-  }
-
-  function previewState(index: number): PreviewState {
-    const after = items.slice(index + 1)
-    if (after.some((item) => item.kind === 'order')) return 'placed'
-    const stale = after.some(
-      (item) =>
-        item.kind === 'user' ||
-        item.kind === 'preview' ||
-        (item.kind === 'tool' && CART_CHANGES.has(item.name) && item.result?.ok),
-    )
-    if (stale) return 'stale'
-    return busy ? 'busy' : 'open'
   }
 
   function newChat() {
@@ -161,7 +150,11 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
               </div>
             </div>
           ) : (
-            <MessageList items={items} previewState={previewState} onPlace={() => talk('', true)} />
+            <MessageList
+              items={items}
+              previewState={(index) => previewState(items, index, busy)}
+              onPlace={() => talk('', true)}
+            />
           )}
           {busy && <p className="working">Genie is working…</p>}
           <div ref={end} />

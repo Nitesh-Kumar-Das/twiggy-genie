@@ -9,6 +9,14 @@ export const DIET_LABELS: Record<Diet, string> = {
 }
 export const ALLERGENS = ['dairy', 'gluten', 'soy', 'peanut', 'tree_nut', 'egg', 'shellfish']
 export const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Pune', 'Chennai']
+export const STATUS_LABELS: Record<string, string> = {
+  PLACED: 'Placed',
+  ACCEPTED: 'Accepted',
+  PREPARING: 'Preparing',
+  OUT_FOR_DELIVERY: 'On the way',
+  DELIVERED: 'Delivered',
+  CANCELLED: 'Cancelled',
+}
 
 export type ProfileFields = {
   name: string
@@ -56,6 +64,7 @@ export type Preview = {
 export type OrderView = {
   order_id: string
   status: string
+  timeline: { status: string; at: string }[]
   eta_minutes: number
   minutes_remaining: number
   restaurant_name: string

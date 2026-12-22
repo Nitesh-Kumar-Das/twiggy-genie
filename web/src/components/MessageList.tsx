@@ -5,7 +5,8 @@ import PreviewCard from './PreviewCard'
 import TraceCard, { type ToolResult } from './TraceCard'
 
 export type ChatItem =
-  | { kind: 'user' | 'assistant' | 'error'; text: string }
+  | { kind: 'user'; text: string; confirm?: boolean }
+  | { kind: 'assistant' | 'error'; text: string }
   | { kind: 'tool'; id: string; name: string; args: unknown; result?: ToolResult }
   | { kind: 'preview'; preview: Preview }
   | { kind: 'order'; orderId: string }

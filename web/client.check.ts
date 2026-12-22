@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readEvents } from './src/sse.ts'
 import { plain } from './src/text.ts'
+import { previewState } from './src/preview.ts'
 
 async function collect(chunks: string[]) {
   async function* source() {
@@ -28,4 +29,15 @@ assert.equal(
   'Found:\n• Kadai Paneer: ₹184\n• Dal ₹120\nTotal 2 * 3 = 6',
 )
 
-console.log('sse parser and text cleanup ok')
+const bill = { kind: 'preview', preview: {} } as const
+const added = (ok: boolean) => ({ kind: 'tool', id: 'c1', name: 'add_to_cart', args: {}, result: { ok } }) as const
+assert.equal(previewState([bill], 0, false), 'open')
+assert.equal(previewState([bill], 0, true), 'busy')
+assert.equal(previewState([bill, { kind: 'user', text: 'Place this order.', confirm: true }], 0, true), 'busy')
+assert.equal(previewState([bill, { kind: 'user', text: 'add a coke' }], 0, false), 'stale')
+assert.equal(previewState([bill, added(true)], 0, false), 'stale')
+assert.equal(previewState([bill, added(false)], 0, false), 'open')
+assert.equal(previewState([bill, bill], 0, false), 'stale')
+assert.equal(previewState([bill, { kind: 'order', orderId: 'o1' }], 0, false), 'placed')
+
+console.log('sse parser, text cleanup and preview state ok')

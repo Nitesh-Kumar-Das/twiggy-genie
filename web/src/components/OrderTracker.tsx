@@ -1,14 +1,9 @@
 import { useEffect, useState } from 'react'
-import { type OrderView, rupees, send } from '../api'
+import { type OrderView, rupees, STATUS_LABELS, send } from '../api'
 import { readEvents, textChunks } from '../sse'
 
-const STAGES = [
-  ['PLACED', 'Placed'],
-  ['ACCEPTED', 'Accepted'],
-  ['PREPARING', 'Preparing'],
-  ['OUT_FOR_DELIVERY', 'On the way'],
-  ['DELIVERED', 'Delivered'],
-]
+const STAGES = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED']
+const FINAL = new Set(['DELIVERED', 'CANCELLED'])
 
 export default function OrderTracker({ orderId }: { orderId: string }) {
   const [view, setView] = useState<OrderView | null>(null)
@@ -19,12 +14,20 @@ export default function OrderTracker({ orderId }: { orderId: string }) {
     const stop = new AbortController()
     async function follow() {
       setProblem('')
+      let status = ''
       try {
         const res = await send(`/api/orders/${orderId}/events`, 'GET', undefined, stop.signal)
         for await (const event of readEvents(textChunks(res))) {
-          if (event.event === 'status') setView(event.data as OrderView)
-          if (event.event === 'error') setProblem('Tracking stopped: the order could not be read.')
+          if (event.event === 'status') {
+            setView(event.data as OrderView)
+            status = (event.data as OrderView).status
+          }
+          if (event.event === 'error') {
+            setProblem(`Tracking stopped: the order could not be read (${(event.data as { code: string }).code}).`)
+            return
+          }
         }
+        if (!FINAL.has(status) && !stop.signal.aborted) setProblem('Tracking paused: the connection closed.')
       } catch (err) {
         if (!stop.signal.aborted) setProblem(`Tracking paused: ${(err as Error).message}`)
       }
@@ -33,7 +36,7 @@ export default function OrderTracker({ orderId }: { orderId: string }) {
     return () => stop.abort()
   }, [orderId, attempt])
 
-  const reached = STAGES.findIndex(([status]) => status === view?.status)
+  const reached = STAGES.findIndex((status) => status === view?.status)
   const delivered = view?.status === 'DELIVERED'
   return (
     <section className="tracker" aria-label="Order tracking">
@@ -42,13 +45,13 @@ export default function OrderTracker({ orderId }: { orderId: string }) {
         <p className="warn">This order was cancelled.</p>
       ) : (
         <ol className="stages">
-          {STAGES.map(([status, label], index) => (
+          {STAGES.map((status, index) => (
             <li
               key={status}
               className={index < reached || delivered ? 'stage-done' : index === reached ? 'stage-now' : ''}
               aria-current={index === reached ? 'step' : undefined}
             >
-              {label}
+              {STATUS_LABELS[status]}
             </li>
           ))}
         </ol>
