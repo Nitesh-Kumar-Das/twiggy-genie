@@ -14,10 +14,13 @@ jobs:
       - name: No sensitive files or secrets in tracked files
         run: python3 scripts/check_sensitive.py
       - name: No secrets in the pushed commits
-        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        if: github.event_name == 'push' && !github.event.forced && github.event.before != '0000000000000000000000000000000000000000'
         env:
           RANGE: ${{ github.event.before }}..${{ github.sha }}
         run: python3 scripts/check_sensitive.py --range "$RANGE"
+      - name: No secrets anywhere in history after a force push
+        if: github.event_name == 'push' && github.event.forced
+        run: python3 scripts/check_sensitive.py --range "${{ github.sha }}"
       - name: No secrets in the commits of a new branch
         if: github.event_name == 'push' && github.event.before == '0000000000000000000000000000000000000000'
         env:
