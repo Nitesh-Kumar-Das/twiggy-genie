@@ -1,0 +1,144 @@
+import json
+
+import pytest
+
+from app.agent.gate import allows_place, is_confirmation
+
+PREVIEW_ID = "11111111-1111-1111-1111-111111111111"
+
+
+def call(call_id: str, name: str, args: dict | None = None) -> dict:
+    function = {"name": name, "arguments": json.dumps(args or {})}
+    tool_call = {"id": call_id, "type": "function", "function": function}
+    return {"role": "assistant", "tool_calls": [tool_call]}
+
+
+def result(call_id: str, body: dict) -> dict:
+    return {"role": "tool", "tool_call_id": call_id, "content": json.dumps(body)}
+
+
+def previewed() -> list[dict]:
+    return [
+        {"role": "user", "content": "one masala dosa"},
+        call("c1", "add_to_cart", {"dish_id": "D0001"}),
+        result("c1", {"lines": [], "total": 343}),
+        call("c2", "preview_order"),
+        result("c2", {"confirmation_id": PREVIEW_ID, "total": 343}),
+        {"role": "assistant", "content": "Total ₹343. Shall I place this order?"},
+    ]
+
+
+PLACE = {"confirmation_id": PREVIEW_ID}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "yes",
+        "Yes!",
+        "y",
+        "ok",
+        "okay.",
+        "sure",
+        "confirm",
+        "place it",
+        "go ahead",
+        "haan",
+        "theek hai",
+        "order kar do",
+        "  YES  ",
+    ],
+)
+def test_I11_affirmatives_confirm(text: str) -> None:
+    assert is_confirmation(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "yes but make it two",
+        "no",
+        "yes, and add a coke",
+        "maybe",
+        "what is the total?",
+        "",
+        "yesterday",
+        "ok wait",
+    ],
+)
+def test_I11_anything_else_is_not_a_confirmation(text: str) -> None:
+    assert not is_confirmation(text)
+
+
+def test_I11_yes_after_preview_allows_place() -> None:
+    assert allows_place(previewed(), [], "yes", False, PLACE)
+
+
+def test_I11_confirm_button_allows_place_without_text() -> None:
+    assert allows_place(previewed(), [], "", True, PLACE)
+
+
+def test_I11_no_confirmation_blocks() -> None:
+    assert not allows_place(previewed(), [], "yes but make it two", False, PLACE)
+
+
+def test_I11_no_preview_blocks() -> None:
+    history = previewed()[:3] + [{"role": "assistant", "content": "Added. Anything else?"}]
+    assert not allows_place(history, [], "yes", False, PLACE)
+
+
+def test_I11_cart_change_after_preview_in_history_blocks() -> None:
+    history = previewed() + [
+        {"role": "user", "content": "make it two"},
+        call("c3", "update_cart_item", {"dish_id": "D0001", "quantity": 2}),
+        result("c3", {"total": 686}),
+        {"role": "assistant", "content": "Done, two dosas."},
+    ]
+    assert not allows_place(history, [], "yes", False, PLACE)
+
+
+def test_I11_cart_change_in_this_turn_blocks() -> None:
+    turn = [call("c3", "add_to_cart", {"dish_id": "D0002"}), result("c3", {"total": 600})]
+    assert not allows_place(previewed(), turn, "yes", False, PLACE)
+
+
+def test_I11_preview_made_in_this_turn_was_never_shown_so_it_blocks() -> None:
+    history = previewed()[:3] + [{"role": "assistant", "content": "Added."}]
+    turn = [call("c2", "preview_order"), result("c2", {"confirmation_id": PREVIEW_ID})]
+    assert not allows_place(history, turn, "yes", False, PLACE)
+
+
+def test_I11_failed_cart_change_does_not_invalidate_the_preview() -> None:
+    turn = [
+        call("c3", "add_to_cart", {"dish_id": "D0156"}),
+        result("c3", {"error": {"code": "ALLERGEN_VIOLATION", "message": "m", "hint": "h"}}),
+    ]
+    assert allows_place(previewed(), turn, "yes", False, PLACE)
+
+
+def test_I11_confirmation_id_mismatch_blocks() -> None:
+    other = {"confirmation_id": "22222222-2222-2222-2222-222222222222"}
+    assert not allows_place(previewed(), [], "yes", False, other)
+
+
+def test_I11_failed_preview_does_not_count() -> None:
+    history = previewed()[:3] + [
+        call("c2", "preview_order"),
+        result("c2", {"error": {"code": "RESTAURANT_CLOSED", "message": "m", "hint": "h"}}),
+        {"role": "assistant", "content": "It closed."},
+    ]
+    assert not allows_place(history, [], "yes", False, PLACE)
+
+
+def test_I11_newer_preview_wins() -> None:
+    newer = "33333333-3333-3333-3333-333333333333"
+    history = previewed() + [
+        {"role": "user", "content": "make it two"},
+        call("c3", "update_cart_item", {"dish_id": "D0001", "quantity": 2}),
+        result("c3", {"total": 686}),
+        call("c4", "preview_order"),
+        result("c4", {"confirmation_id": newer, "total": 686}),
+        {"role": "assistant", "content": "Total ₹686. Shall I place it?"},
+    ]
+    assert allows_place(history, [], "yes", False, {"confirmation_id": newer})
+    assert not allows_place(history, [], "yes", False, PLACE)
