@@ -3,11 +3,12 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from openai import APIError, AsyncOpenAI
+from openai import APIConnectionError, AsyncOpenAI, InternalServerError, RateLimitError
 
 from app.config import settings
 
 RETRY_DELAY_SECONDS = 1.0
+TRANSIENT = (APIConnectionError, RateLimitError, InternalServerError)
 
 
 @dataclass
@@ -57,7 +58,7 @@ class LLM:
     async def _open(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Any:
         try:
             return await self._create(messages, tools)
-        except APIError:
+        except TRANSIENT:
             await asyncio.sleep(RETRY_DELAY_SECONDS)
         return await self._create(messages, tools)
 
