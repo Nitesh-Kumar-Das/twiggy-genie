@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -11,9 +12,13 @@ from app.config import settings
 from app.errors import DomainError
 from app.mcp import server as mcp_server
 
+log = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    if not (settings.llm_api_key and settings.llm_model):
+        log.error("LLM_API_KEY or LLM_MODEL is not set: every Genie chat turn will fail")
     await db.open_pool(settings.database_url)
     try:
         async with mcp_server.mcp.session_manager.run():

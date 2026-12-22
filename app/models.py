@@ -299,6 +299,8 @@ class ChatIn(BaseModel):
     def message_or_confirm(self) -> "ChatIn":
         if not self.message.strip() and not self.confirm:
             raise ValueError("send a message, or confirm=true")
+        if self.message.strip() and self.confirm:
+            raise ValueError("confirm=true is the Place button; send it without a message")
         return self
 
 

@@ -49,18 +49,20 @@ async def chat(
     yield ServerSentEvent(event="conversation", data={"conversation_id": str(conversation_id)})
     turn = Turn(history, data.message.strip() or CONFIRM_TEXT, data.confirm)
     messages: list[dict[str, Any]] = []
-    finished = False
+    ended = False
     try:
         async with mcp_client.connect(token, transport) as mcp:
             async for name, payload in run_turn(llm, mcp, turn, messages):
-                finished = name == "done"
+                if name in ("done", "error"):
+                    await chat_service.save_turn(conversation_id, messages)
+                    ended = True
                 yield ServerSentEvent(event=name, data=payload)
     except Exception:
-        log.exception("chat turn failed")
-        finished = False
-        yield ServerSentEvent(event="error", data={"message": "Something went wrong. Try again."})
-    if finished:
-        await chat_service.save_turn(conversation_id, messages)
+        log.exception("chat turn failed in conversation %s", conversation_id)
+        if not ended:
+            yield ServerSentEvent(
+                event="error", data={"message": "Something went wrong. Try again."}
+            )
 
 
 @router.get("/{conversation_id}")

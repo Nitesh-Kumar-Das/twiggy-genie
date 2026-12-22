@@ -1,4 +1,8 @@
+import httpx
+from openai import APIConnectionError
+
 from app.agent.gate import BLOCKED
+from app.agent.loop import EMPTY_REPLY
 from app.config import settings
 from tests.api.chat_helpers import chat, last_preview_id, named, say, script, use
 from tests.api.helpers import eval_headers
@@ -83,22 +87,65 @@ async def test_I11_confirm_button_places_order(client, script) -> None:
 
 
 async def test_I11_gate_blocks_place_in_the_same_turn_as_preview(client, script) -> None:
-    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    headers, events = await previewed(client, script)
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
     script(
         [
-            use(("add_to_cart", {"dish_id": "D0001"})),
+            use(("add_to_cart", {"dish_id": "D0001", "quantity": 2})),
             use(("preview_order", {})),
             lambda m: ("", [("place_order", {"confirmation_id": last_preview_id(m)})]),
             say("Shall I place it?"),
         ]
     )
 
-    events = await chat(client, headers, message="yes")
+    events = await chat(client, headers, conversation_id=conversation_id, message="yes")
 
     blocked = [r for r in named(events, "tool_result") if r["name"] == "place_order"][0]
     assert not blocked["ok"] and "GATE" in blocked["summary"]
     assert not named(events, "order")
     assert await order_rows(client, headers) == []
+
+
+async def test_I11_order_is_kept_when_the_llm_fails_after_placing(client, script) -> None:
+    headers, events = await previewed(client, script)
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+
+    def broken(messages):
+        raise APIConnectionError(request=httpx.Request("POST", "https://llm.invalid"))
+
+    script([lambda m: ("", [("place_order", {"confirmation_id": last_preview_id(m)})]), broken])
+    events = await chat(client, headers, conversation_id=conversation_id, message="yes")
+    assert named(events, "order") and named(events, "error")
+
+    llm = script(
+        [lambda m: ("", [("place_order", {"confirmation_id": last_preview_id(m)})]), say("ok")]
+    )
+    await chat(client, headers, conversation_id=conversation_id, message="yes")
+
+    assert any('"order_id"' in (m.get("content") or "") for m in llm.seen[0])
+    assert len(await order_rows(client, headers)) == 1
+
+
+async def test_chat_bad_tool_arguments_reach_the_model_and_turn_finishes(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script([use(("place_order", [1])), say("Sorry.")])
+
+    events = await chat(client, headers, message="order")
+
+    result = named(events, "tool_result")[0]
+    assert not result["ok"] and "BAD_ARGUMENTS" in result["summary"]
+    assert named(events, "done")
+    assert await order_rows(client, headers) == []
+
+
+async def test_chat_empty_llm_reply_gets_an_apology(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script([say("")])
+
+    events = await chat(client, headers, message="hi")
+
+    assert named(events, "token") == [{"text": EMPTY_REPLY}]
+    assert named(events, "done")
 
 
 async def test_I11_gate_blocks_place_without_a_plain_yes(client, script) -> None:
