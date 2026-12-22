@@ -10,6 +10,7 @@ from mcp.client.streamable_http import streamable_http_client
 from app.config import settings
 
 TOOL_TIMEOUT_SECONDS = 15.0
+MCP_URL = f"http://127.0.0.1:{settings.port}/mcp"
 
 _openai_tools: list[dict[str, Any]] = []
 
@@ -49,8 +50,7 @@ class McpTools:
 async def connect(
     token: str, transport: httpx2.AsyncBaseTransport | None = None
 ) -> AsyncIterator[McpTools]:
-    base = settings.public_base_url.rstrip("/")
     headers = {"Authorization": f"Bearer {token}"}
     async with httpx2.AsyncClient(transport=transport, headers=headers, timeout=30) as http:
-        async with Client(streamable_http_client(f"{base}/mcp", http_client=http)) as client:
+        async with Client(streamable_http_client(MCP_URL, http_client=http)) as client:
             yield McpTools(client)

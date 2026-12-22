@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     enforce_open_hours: bool = False
     sim_speed: float = Field(default=10, gt=0)
     public_base_url: str = "http://localhost:8000"
+    port: int = Field(default=8000, gt=0, lt=65536)
     llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     llm_api_key: str = ""
     llm_model: str = ""
