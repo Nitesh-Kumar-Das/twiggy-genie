@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     llm_price_in_per_mtok: float = Field(default=0.0, ge=0)
     llm_price_out_per_mtok: float = Field(default=0.0, ge=0)
     llm_max_tokens: int = Field(default=800, gt=0)
+    llm_requests_per_minute: int = Field(default=0, ge=0)
     agent_max_steps: int = Field(default=8, gt=0, le=20)
     version: str = Field(default="dev", validation_alias="RAILWAY_GIT_COMMIT_SHA")
 

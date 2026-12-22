@@ -1,4 +1,6 @@
 import asyncio
+import time
+from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,9 +28,10 @@ def cost_usd(prompt_tokens: int, completion_tokens: int) -> float:
     ) / 1_000_000
 
 
-def _add_tool_delta(calls: dict[int, dict[str, Any]], delta: Any) -> None:
+def _add_tool_delta(calls: dict[int | str, dict[str, Any]], delta: Any) -> None:
+    key = delta.index if delta.index is not None else delta.id or next(reversed(calls), 0)
     entry = calls.setdefault(
-        delta.index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
+        key, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
     )
     if delta.id:
         entry["id"] = delta.id
@@ -36,6 +39,29 @@ def _add_tool_delta(calls: dict[int, dict[str, Any]], delta: Any) -> None:
         entry["function"]["name"] += delta.function.name
     if delta.function and delta.function.arguments:
         entry["function"]["arguments"] += delta.function.arguments
+    extra = (delta.model_extra or {}).get("extra_content")
+    if extra:
+        entry["extra_content"] = extra
+
+
+class RateGate:
+    def __init__(self) -> None:
+        self.calls: deque[float] = deque()
+        self.lock = asyncio.Lock()
+
+    async def wait(self, per_minute: int) -> None:
+        if per_minute <= 0:
+            return
+        async with self.lock:
+            now = time.monotonic()
+            while self.calls and self.calls[0] <= now - 60:
+                self.calls.popleft()
+            if len(self.calls) >= per_minute:
+                await asyncio.sleep(self.calls.popleft() + 60 - now)
+            self.calls.append(time.monotonic())
+
+
+rate_gate = RateGate()
 
 
 class LLM:
@@ -46,6 +72,7 @@ class LLM:
         self.model = model or settings.llm_model
 
     async def _create(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Any:
+        await rate_gate.wait(settings.llm_requests_per_minute)
         return await self.client.chat.completions.create(
             model=self.model,
             messages=messages,
@@ -65,7 +92,7 @@ class LLM:
     async def stream(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], reply: Reply
     ) -> AsyncIterator[str]:
-        calls: dict[int, dict[str, Any]] = {}
+        calls: dict[int | str, dict[str, Any]] = {}
         async for chunk in await self._open(messages, tools):
             if chunk.usage:
                 reply.prompt_tokens += chunk.usage.prompt_tokens
@@ -76,6 +103,6 @@ class LLM:
                     yield choice.delta.content
                 for delta in choice.delta.tool_calls or []:
                     _add_tool_delta(calls, delta)
-        reply.tool_calls = [calls[i] for i in sorted(calls)]
+        reply.tool_calls = list(calls.values())
         for number, call in enumerate(reply.tool_calls):
             call["id"] = call["id"] or f"call_{number}"

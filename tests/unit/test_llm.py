@@ -11,8 +11,9 @@ from app.config import settings
 REQUEST = httpx.Request("POST", "https://llm.invalid")
 
 
-def tool_delta(index: int, call_id=None, name=None, arguments=None) -> NS:
-    return NS(index=index, id=call_id, function=NS(name=name, arguments=arguments))
+def tool_delta(index, call_id=None, name=None, arguments=None, extra=None) -> NS:
+    function = NS(name=name, arguments=arguments)
+    return NS(index=index, id=call_id, function=function, model_extra=extra or {})
 
 
 def chunk(content=None, tool_calls=None, usage=None) -> NS:
@@ -76,6 +77,26 @@ async def test_stream_joins_text_tool_call_pieces_and_usage() -> None:
     assert (reply.prompt_tokens, reply.completion_tokens) == (120, 30)
 
 
+async def test_gemini_calls_without_index_stay_separate_and_keep_signatures() -> None:
+    signature = {"google": {"thought_signature": "sig-1"}}
+    client = FakeClient(
+        [
+            chunk(
+                tool_calls=[
+                    tool_delta(None, "g1", "search_restaurants", "{}", {"extra_content": signature})
+                ]
+            ),
+            chunk(tool_calls=[tool_delta(None, "g2", "view_cart", "{}")]),
+        ]
+    )
+
+    _, reply = await collect(client)
+
+    assert [c["function"]["name"] for c in reply.tool_calls] == ["search_restaurants", "view_cart"]
+    assert reply.tool_calls[0]["extra_content"] == signature
+    assert "extra_content" not in reply.tool_calls[1]
+
+
 async def test_transient_error_is_retried_once() -> None:
     client = FakeClient(APIConnectionError(request=REQUEST), [chunk(content="ok")])
     texts, _ = await collect(client)
@@ -101,3 +122,23 @@ def test_cost_uses_prices_per_million_tokens(monkeypatch) -> None:
     monkeypatch.setattr(settings, "llm_price_in_per_mtok", 0.5)
     monkeypatch.setattr(settings, "llm_price_out_per_mtok", 2.0)
     assert cost_usd(1_000_000, 500_000) == pytest.approx(1.5)
+
+
+async def test_rate_gate_waits_once_the_minute_is_full(monkeypatch) -> None:
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(llm_module.asyncio, "sleep", fake_sleep)
+    gate = llm_module.RateGate()
+    for _ in range(3):
+        await gate.wait(2)
+    assert len(slept) == 1 and 59 < slept[0] <= 60
+
+
+async def test_rate_gate_is_off_at_zero(monkeypatch) -> None:
+    gate = llm_module.RateGate()
+    for _ in range(100):
+        await gate.wait(0)
+    assert not gate.calls
