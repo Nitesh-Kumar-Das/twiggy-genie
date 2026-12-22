@@ -18,6 +18,11 @@ jobs:
         env:
           RANGE: ${{ github.event.before }}..${{ github.sha }}
         run: python3 scripts/check_sensitive.py --range "$RANGE"
+      - name: No secrets in the commits of a new branch
+        if: github.event_name == 'push' && github.event.before == '0000000000000000000000000000000000000000'
+        env:
+          RANGE: origin/${{ github.event.repository.default_branch }}..${{ github.sha }}
+        run: python3 scripts/check_sensitive.py --range "$RANGE"
       - name: No secrets in the pull request commits
         if: github.event_name == 'pull_request'
         env:

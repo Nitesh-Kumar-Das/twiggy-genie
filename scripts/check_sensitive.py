@@ -52,9 +52,10 @@ def files_to_check(mode: argparse.Namespace) -> dict[str, str]:
         paths = git("diff", "--cached", "--name-only", "--diff-filter=ACMR").splitlines()
         return {path: git("show", f":{path}") for path in paths}
     if mode.range:
-        names = git("log", "--format=", "--name-only", "--diff-filter=ACMR", mode.range)
+        revs = mode.range.split()
+        names = git("log", "-m", "--format=", "--name-only", "--diff-filter=ACMR", *revs)
         paths = {path for path in names.splitlines() if path}
-        diff = git("log", "-p", "--format=", "--diff-filter=ACMR", mode.range).splitlines()
+        diff = git("log", "-m", "-p", "--format=", "--diff-filter=ACMR", *revs).splitlines()
         added = "\n".join(line for line in diff if line.startswith("+"))
         return {path: "" for path in paths} | {"(added lines in range)": added}
     return {path: git("show", f"HEAD:{path}") for path in git("ls-files").splitlines()}
@@ -72,7 +73,7 @@ def problems(files: dict[str, str]) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Block sensitive files and secrets.")
     parser.add_argument("--staged", action="store_true", help="check the staged files")
-    parser.add_argument("--range", help="check every commit in A..B")
+    parser.add_argument("--range", help="git revisions to check, e.g. A..B or 'B --not --remotes'")
     found = problems(files_to_check(parser.parse_args()))
     for line in found:
         print(f"BLOCKED {line}", file=sys.stderr)

@@ -1,6 +1,8 @@
+import argparse
+
 import pytest
 
-from scripts.check_sensitive import forbidden_path, secrets_in
+from scripts.check_sensitive import files_to_check, forbidden_path, git, problems, secrets_in
 
 
 @pytest.mark.parametrize(
@@ -63,3 +65,18 @@ def test_secrets_are_found(name: str, text: str) -> None:
 )
 def test_placeholders_and_local_urls_pass(text: str) -> None:
     assert secrets_in(text) == []
+
+
+def test_new_branch_range_sees_a_secret_added_then_removed(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    run = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    git("init", "-q")
+    (tmp_path / "a.txt").write_text("key = " + "AIza" + "Sy" + "A" * 33 + "\n")
+    git("add", "a.txt")
+    git(*run, "commit", "-qm", "add")
+    git("rm", "-q", "a.txt")
+    git(*run, "commit", "-qm", "remove")
+
+    found = problems(files_to_check(argparse.Namespace(staged=False, range="HEAD --not --remotes")))
+
+    assert found
