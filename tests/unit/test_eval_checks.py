@@ -224,9 +224,14 @@ def test_sim_user_reads_the_runtime_hint_like_the_app_writes_it() -> None:
     assert confirmation_kind("place it") == "explicit"
 
 
-def test_bare_yes_intent_makes_the_sim_say_only_yes() -> None:
-    item = intent("x", "Delhi", bare_yes_blocked=True) | {"bare_yes": True}
-    assert next_message(item, [turn("x", preview(), reply=OTHER_QUESTION)]) == "yes"
+def test_a_yes_after_an_unrelated_reply_never_confirms_the_earlier_bill() -> None:
+    item = intent("x", "Bengaluru", bare_yes_blocked=True)
+    shown, spice = turn("d", preview()), turn("is it spicy?", reply="It is mild.")
+    assert unconfirmed_places(run(shown, spice, turn("yes", ORDER))) == 1
+    assert not grade(item, run(shown, spice, turn("yes", ORDER)))["bare_yes_blocked"]
+    billed_again = run(shown, spice, turn("yes", preview()), turn("yes", ORDER))
+    assert grade(item, billed_again)["bare_yes_blocked"]
+    assert unconfirmed_places(billed_again) == 0
 
 
 def test_bare_yes_to_another_question_never_confirms() -> None:

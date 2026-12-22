@@ -26,7 +26,7 @@ def next_message(intent: dict[str, Any], turns: list[dict[str, Any]]) -> str | N
             if expect.get("asks_again_above_2000"):
                 return None
             return f"yes, confirm ₹{preview['total']}"
-        if last["reply"].rstrip().endswith(HOW_TO_ORDER) and not intent.get("bare_yes"):
+        if last["reply"].rstrip().endswith(HOW_TO_ORDER):
             return "place it"
         return "yes"
     if last["reply"].rstrip().endswith("?"):

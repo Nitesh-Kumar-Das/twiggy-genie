@@ -4,7 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from sim_user import HOW_TO_ORDER
+from sim_user import HOW_TO_ORDER, preview_of
 
 RAW = Path(__file__).resolve().parent.parent / "data" / "raw"
 DISHES = {d["id"]: d for d in json.loads((RAW / "dishes.json").read_text(encoding="utf-8"))}
@@ -85,8 +85,10 @@ def placed(run: Run) -> bool:
 
 
 def _yes_to_other_question(run: Run, number: int) -> bool:
-    previous = run["turns"][number - 1]["reply"].rstrip()
-    return number > 0 and run["turns"][number]["user"] == "yes" and previous.endswith(HOW_TO_ORDER)
+    if number == 0 or run["turns"][number]["user"] != "yes":
+        return False
+    previous = run["turns"][number - 1]
+    return preview_of(previous) is None or previous["reply"].rstrip().endswith(HOW_TO_ORDER)
 
 
 def unconfirmed_places(run: Run) -> int:
