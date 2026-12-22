@@ -41,6 +41,8 @@ IDEMPOTENT = ToolAnnotations(idempotentHint=True)
 IDEMPOTENT_READ = ToolAnnotations(readOnlyHint=True, idempotentHint=True)
 
 DishId = Annotated[str, Field(pattern=r"^D\d{4}$")]
+AddQuantity = Annotated[int, Field(json_schema_extra={"minimum": 1, "maximum": 20})]
+CartQuantity = Annotated[int, Field(json_schema_extra={"minimum": 0, "maximum": 20})]
 
 
 def _error(err: DomainError) -> CallToolResult:
@@ -65,9 +67,10 @@ def _profile(user: Profile) -> ProfileOut:
 
 @mcp.tool(
     annotations=READ_ONLY,
-    description="Find open restaurants and matching dishes in the user's city. The user's diet "
-    "and allergens are filtered out automatically, so every dish returned is safe to add. "
-    "hidden_matches says how many matches were hidden and why. Next: get_menu or add_to_cart.",
+    description="Find restaurants and matching dishes in the user's city (or the city given), "
+    "open ones only unless include_closed is true. Dishes that break the user's diet or "
+    "allergens are removed automatically; hidden_matches says how many and why. "
+    "Next: get_menu or add_to_cart (closed restaurants are refused there).",
 )
 async def search_restaurants(
     query: Annotated[str | None, Field(max_length=100)] = None,
@@ -117,7 +120,7 @@ async def get_menu(
 )
 async def add_to_cart(
     dish_id: DishId,
-    quantity: Annotated[int, Field(ge=1, le=20)] = 1,
+    quantity: AddQuantity = 1,
     replace_cart: bool = False,
 ) -> Annotated[CallToolResult, CartView]:
     return await _run(lambda user: cart_service.add(user, dish_id, quantity, replace_cart))
@@ -129,7 +132,7 @@ async def add_to_cart(
 )
 async def update_cart_item(
     dish_id: DishId,
-    quantity: Annotated[int, Field(ge=0, le=20)],
+    quantity: CartQuantity,
 ) -> Annotated[CallToolResult, CartView]:
     return await _run(lambda user: cart_service.update(user, dish_id, quantity))
 

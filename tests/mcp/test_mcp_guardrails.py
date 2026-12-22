@@ -87,8 +87,24 @@ async def test_mcp_cart_errors(client, mcp_client) -> None:
         assert ok(await mcp.call_tool("clear_cart"))["lines"] == []
 
 
-async def test_mcp_quantity_out_of_range_is_rejected_by_schema(client, mcp_client) -> None:
+async def test_mcp_quantity_out_of_range_is_quantity_invalid(client, mcp_client) -> None:
     async with mcp_client(await new_token(client)) as mcp:
-        result = await mcp.call_tool("add_to_cart", {"dish_id": "D0001", "quantity": 21})
-        assert result.is_error
+        for quantity in (0, 21):
+            result = await mcp.call_tool("add_to_cart", {"dish_id": "D0001", "quantity": quantity})
+            assert error_code(result) == "QUANTITY_INVALID"
         assert ok(await mcp.call_tool("view_cart"))["lines"] == []
+        ok(await mcp.call_tool("add_to_cart", {"dish_id": "D0001"}))
+        result = await mcp.call_tool("update_cart_item", {"dish_id": "D0001", "quantity": 21})
+        assert error_code(result) == "QUANTITY_INVALID"
+        tools = {t.name: t for t in (await mcp.list_tools()).tools}
+    quantity = tools["add_to_cart"].input_schema["properties"]["quantity"]
+    assert (quantity["minimum"], quantity["maximum"]) == (1, 20)
+
+
+async def test_I1_I7_mcp_tightened_diet_blocks_place(client, mcp_client) -> None:
+    async with mcp_client(await new_token(client)) as mcp:
+        ok(await mcp.call_tool("add_to_cart", {"dish_id": "D0001"}))
+        preview = ok(await mcp.call_tool("preview_order"))
+        ok(await mcp.call_tool("add_dietary_restriction", {"diet": "jain"}))
+        result = await mcp.call_tool("place_order", {"confirmation_id": preview["confirmation_id"]})
+    assert error_code(result) == "DIET_VIOLATION"
