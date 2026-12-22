@@ -126,7 +126,8 @@ You need Docker, [uv](https://docs.astral.sh/uv/) and Node 26.
    | `LLM_REQUESTS_PER_MINUTE` | `12` | Slows calls to stay under a per-minute limit; `0` is off |
    | `LLM_PRICE_IN_PER_MTOK`, `LLM_PRICE_OUT_PER_MTOK` | `0.25`, `1.50` | Dollars per million tokens, used to report cost |
    | `DATABASE_URL` | the Docker database | Postgres connection |
-   | `PUBLIC_BASE_URL`, `PORT` | `http://localhost:8000`, `8000` | Where the app reaches its own MCP server |
+   | `PORT` | `8000` | Must match the port uvicorn uses: Genie calls the MCP server on it |
+   | `PUBLIC_BASE_URL` | `http://localhost:8000` | The public address the MCP server gives to clients |
    | `ENFORCE_OPEN_HOURS` | `false` | `true` also blocks orders outside opening hours |
    | `SIM_SPEED` | `10` | How many times faster than real time a delivery runs |
 
