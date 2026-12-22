@@ -288,6 +288,25 @@ class CancelOut(BaseModel):
     cancelled_at: datetime
 
 
+class ChatIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_id: UUID | None = None
+    message: str = Field(default="", max_length=2000)
+    confirm: bool = False
+
+    @model_validator(mode="after")
+    def message_or_confirm(self) -> "ChatIn":
+        if not self.message.strip() and not self.confirm:
+            raise ValueError("send a message, or confirm=true")
+        return self
+
+
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
 class UsualOrder(BaseModel):
     restaurant_id: str
     restaurant_name: str

@@ -10,7 +10,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app import clock
-from app.api.ratelimit import eval_limit, login_limit
+from app.api.ratelimit import chat_limit, eval_limit, login_limit
 from app.config import settings
 from app.main import app, lifespan
 from scripts.init_db import apply_schema
@@ -87,6 +87,7 @@ async def client(database: str) -> AsyncIterator[httpx.AsyncClient]:
 def reset_rate_limits() -> None:
     eval_limit.hits.clear()
     login_limit.hits.clear()
+    chat_limit.hits.clear()
 
 
 @pytest.fixture

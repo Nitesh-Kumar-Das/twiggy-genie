@@ -1,0 +1,61 @@
+from collections.abc import AsyncIterable
+from typing import Annotated, Any
+from uuid import UUID
+
+import httpx2
+from fastapi import APIRouter, Depends
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+
+from app.agent import mcp_client
+from app.agent.llm import LLM
+from app.agent.loop import ChatModel, Turn, run_turn
+from app.api.deps import CurrentUser, Token
+from app.api.ratelimit import chat_limit
+from app.models import ChatIn, ChatMessage
+from app.services import chat_service
+
+router = APIRouter(prefix="/api/chat")
+
+CONFIRM_TEXT = "Yes, place this order."
+
+
+def get_llm() -> ChatModel:
+    return LLM()
+
+
+def mcp_transport() -> httpx2.AsyncBaseTransport | None:
+    return None
+
+
+def limit_per_user(user: CurrentUser) -> None:
+    chat_limit.hit(str(user.id))
+
+
+async def opened(data: ChatIn, user: CurrentUser) -> tuple[UUID, list[dict[str, Any]]]:
+    return await chat_service.open_conversation(user, data.conversation_id)
+
+
+@router.post("", response_class=EventSourceResponse, dependencies=[Depends(limit_per_user)])
+async def chat(
+    data: ChatIn,
+    token: Token,
+    conversation: Annotated[tuple[UUID, list[dict[str, Any]]], Depends(opened)],
+    llm: Annotated[ChatModel, Depends(get_llm)],
+    transport: Annotated[httpx2.AsyncBaseTransport | None, Depends(mcp_transport)],
+) -> AsyncIterable[ServerSentEvent]:
+    conversation_id, history = conversation
+    yield ServerSentEvent(event="conversation", data={"conversation_id": str(conversation_id)})
+    turn = Turn(history, data.message.strip() or CONFIRM_TEXT, data.confirm)
+    messages: list[dict[str, Any]] = []
+    finished = False
+    async with mcp_client.connect(token, transport) as mcp:
+        async for name, payload in run_turn(llm, mcp, turn, messages):
+            finished = name == "done"
+            yield ServerSentEvent(event=name, data=payload)
+    if finished:
+        await chat_service.save_turn(conversation_id, messages)
+
+
+@router.get("/{conversation_id}")
+async def history(conversation_id: UUID, user: CurrentUser) -> list[ChatMessage]:
+    return await chat_service.history(user, conversation_id)

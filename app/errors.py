@@ -7,6 +7,7 @@ STATUS: dict[str, int] = {
     "RESTAURANT_NOT_FOUND": 404,
     "DISH_NOT_FOUND": 404,
     "ORDER_NOT_FOUND": 404,
+    "CONVERSATION_NOT_FOUND": 404,
     "NOT_IN_CART": 404,
     "CONFIRMATION_INVALID": 409,
     "CONFIRMATION_USED": 409,
@@ -35,6 +36,7 @@ HINTS: dict[str, str] = {
     "RATE_LIMITED": "Too many requests from this address. Wait a minute and try again.",
     "RESTAURANT_NOT_FOUND": "Use a restaurant_id from search_restaurants results.",
     "DISH_NOT_FOUND": "Use a dish_id from search_restaurants or get_menu results.",
+    "CONVERSATION_NOT_FOUND": "Start a new chat by sending a message without conversation_id.",
     "ORDER_NOT_FOUND": "Call track_order without an order_id to see the user's latest order.",
     "NOT_IN_CART": "Call view_cart to see which dish_ids are in the cart.",
     "CONFIRMATION_INVALID": "Call preview_order to get a new confirmation id, show it to the user, "

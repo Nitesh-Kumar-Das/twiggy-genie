@@ -15,7 +15,9 @@ class RateLimit:
         self.hits: defaultdict[str, deque[datetime]] = defaultdict(deque)
 
     def __call__(self, request: Request) -> None:
-        key = request.client.host if request.client else "unknown"
+        self.hit(request.client.host if request.client else "unknown")
+
+    def hit(self, key: str) -> None:
         now = clock.now()
         hits = self.hits[key]
         while hits and hits[0] <= now - WINDOW:
@@ -27,3 +29,4 @@ class RateLimit:
 
 login_limit = RateLimit(10)
 eval_limit = RateLimit(30)
+chat_limit = RateLimit(20)
