@@ -173,7 +173,9 @@ def _ask_to_place(turn: Turn, messages: list[Message]) -> Event | None:
     return "token", {"text": f"\n\n{text}"}
 
 
-def _done(started: float, prompt: int, completion: int, tool_calls: int, answered: bool) -> Event:
+def _done(
+    started: float, prompt: int, completion: int, tool_calls: int, answered: bool, model: str
+) -> Event:
     usage = {
         "prompt_tokens": prompt,
         "completion_tokens": completion,
@@ -185,7 +187,7 @@ def _done(started: float, prompt: int, completion: int, tool_calls: int, answere
             "usage": usage,
             "latency_ms": _ms(started),
             "tool_calls": tool_calls,
-            "model": settings.llm_model,
+            "model": model,
             "out_of_steps": not answered,
         },
     )
@@ -200,6 +202,7 @@ async def run_turn(
     messages.append({"role": "user", "content": turn.user_message})
     prompt_tokens = completion_tokens = tool_calls = 0
     answered = False
+    models: list[str] = []
     for _ in range(settings.agent_max_steps):
         reply = Reply()
         try:
@@ -213,6 +216,8 @@ async def run_turn(
             return
         prompt_tokens += reply.prompt_tokens
         completion_tokens += reply.completion_tokens
+        if reply.model and reply.model not in models:
+            models.append(reply.model)
         if not reply.tool_calls and not reply.text.strip():
             log.warning("empty LLM reply, finish_reason=%s", reply.finish_reason)
             reply.text = EMPTY_REPLY
@@ -234,4 +239,6 @@ async def run_turn(
     ask = _ask_to_place(turn, messages) if answered else None
     if ask:
         yield ask
-    yield _done(started, prompt_tokens, completion_tokens, tool_calls, answered)
+    model = "+".join(models) or settings.llm_model
+    log.info("turn answered by %s", model)
+    yield _done(started, prompt_tokens, completion_tokens, tool_calls, answered, model)
