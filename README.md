@@ -116,20 +116,16 @@ You need Docker, [uv](https://docs.astral.sh/uv/) and Node 26.
    uv sync
    ```
 
-2. Create a file named `.env`. Only the first two values are required:
+2. Create a file named `.env` in the project folder, using the table in
+   [Environment variables](#environment-variables). For a first run these two lines are enough:
 
-   | Variable | Example | Meaning |
-   |---|---|---|
-   | `LLM_API_KEY` | `changeme` | Google AI Studio key |
-   | `LLM_MODEL` | `gemini-3.1-flash-lite` | Model for Genie |
-   | `LLM_BASE_URL` | Google's OpenAI-compatible URL | Any OpenAI-compatible endpoint |
-   | `LLM_REQUESTS_PER_MINUTE` | `12` | Slows calls to stay under a per-minute limit; `0` is off |
-   | `LLM_PRICE_IN_PER_MTOK`, `LLM_PRICE_OUT_PER_MTOK` | `0.25`, `1.50` | Dollars per million tokens, used to report cost |
-   | `DATABASE_URL` | the Docker database | Postgres connection |
-   | `PORT` | `8000` | Must match the port uvicorn uses: Genie calls the MCP server on it |
-   | `PUBLIC_BASE_URL` | `http://localhost:8000` | The public address the MCP server gives to clients |
-   | `ENFORCE_OPEN_HOURS` | `false` | `true` also blocks orders outside opening hours |
-   | `SIM_SPEED` | `10` | How many times faster than real time a delivery runs |
+   ```
+   LLM_API_KEY=changeme
+   LLM_MODEL=gemini-3.1-flash-lite
+   ```
+
+   With a dummy key everything works except Genie's replies. `.env` is ignored by git; keep it that
+   way.
 
 3. Create the tables, load the data and build the web app:
 
@@ -152,6 +148,27 @@ Tests need only the database. They never call a real model.
 ```bash
 uv run pytest -q
 ```
+
+## Environment variables
+
+Every setting the app reads. The examples are dummies.
+
+| Name | Required | Default | Example | What it does |
+|---|---|---|---|---|
+| `LLM_API_KEY` | For chat | empty | `changeme` | Key for the model provider, for example from Google AI Studio |
+| `LLM_MODEL` | For chat | empty | `gemini-3.1-flash-lite` | Model that runs Genie |
+| `LLM_BASE_URL` | No | `https://generativelanguage.googleapis.com/v1beta/openai/` | `https://llm.example/v1/` | OpenAI-compatible endpoint |
+| `LLM_REQUESTS_PER_MINUTE` | No | `0` | `12` | Spaces out model calls to stay under a per-minute limit; `0` is off |
+| `LLM_MAX_TOKENS` | No | `800` | `800` | Longest single model reply, in tokens |
+| `LLM_PRICE_IN_PER_MTOK` | No | `0.0` | `0.25` | Dollars per million input tokens, used only to report cost |
+| `LLM_PRICE_OUT_PER_MTOK` | No | `0.0` | `1.5` | Dollars per million output tokens, used only to report cost |
+| `AGENT_MAX_STEPS` | No | `8` | `8` | Most model calls Genie makes for one message (1 to 20) |
+| `DATABASE_URL` | No | `postgresql://twiggy:twiggy@localhost:5432/twiggy` | `postgresql://twiggy:twiggy@localhost:5432/twiggy` | Postgres connection; the default is the Docker database |
+| `PORT` | No | `8000` | `8000` | Must match the port uvicorn uses, because Genie calls the MCP server on it |
+| `PUBLIC_BASE_URL` | No | `http://localhost:8000` | `https://twiggy.example` | Public address the MCP server gives to clients |
+| `ENFORCE_OPEN_HOURS` | No | `false` | `false` | `true` also blocks orders outside opening hours |
+| `SIM_SPEED` | No | `10` | `10` | How many times faster than real time a delivery runs |
+| `RAILWAY_GIT_COMMIT_SHA` | No | `dev` | `dev` | Version shown by `/healthz`; Railway sets it |
 
 ## Things to try
 
@@ -180,7 +197,7 @@ uv run python evals/run_evals.py --help
 - **Delivery is simulated:** order status follows a clock. No restaurant or payment is involved,
   and totals have no fees or taxes.
 - **Orders above ₹2,000:** a plain "yes" isn't enough. The user confirms the exact total, for
-  example "yes, confirm 2058", or taps Place order.
+  example "confirm 2058", or taps Place order.
 - **A bill lasts one reply:** after an unrelated message, the user has to ask for the bill again.
 - **Questions next to a bill are removed:** if Genie writes a question with a bill, it isn't shown,
   so that "yes" can only mean the order.
