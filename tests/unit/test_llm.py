@@ -148,3 +148,9 @@ def test_default_client_times_out_and_does_not_retry_itself() -> None:
     client = LLM(model="m").client
     assert client.timeout == llm_module.TIMEOUT_SECONDS
     assert client.max_retries == 0
+
+
+def test_missing_key_does_not_break_client_creation(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "llm_api_key", "")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert LLM(model="m").client.api_key == llm_module.NO_KEY

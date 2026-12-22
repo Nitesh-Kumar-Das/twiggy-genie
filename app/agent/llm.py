@@ -11,6 +11,7 @@ from app.config import settings
 
 RETRY_DELAY_SECONDS = 1.0
 TIMEOUT_SECONDS = 60.0
+NO_KEY = "unset"
 TRANSIENT = (APIConnectionError, RateLimitError, InternalServerError)
 
 
@@ -69,7 +70,7 @@ class LLM:
     def __init__(self, client: AsyncOpenAI | None = None, model: str | None = None) -> None:
         self.client = client or AsyncOpenAI(
             base_url=settings.llm_base_url,
-            api_key=settings.llm_api_key,
+            api_key=settings.llm_api_key or NO_KEY,
             max_retries=0,
             timeout=TIMEOUT_SECONDS,
         )
