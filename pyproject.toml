@@ -10,6 +10,7 @@ dependencies = [
     "psycopg-pool~=3.3.4",
     "pydantic-settings~=2.16.4",
     "argon2-cffi~=25.1",
+    "mcp==2.4.0",
 ]
 
 [dependency-groups]
