@@ -74,11 +74,13 @@ async def client(database: str) -> AsyncIterator[httpx.AsyncClient]:
     if task.done():
         waiter.cancel()
         task.result()
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c
-    stop.set()
-    await task
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            yield c
+    finally:
+        stop.set()
+        await task
 
 
 @pytest.fixture(autouse=True)
