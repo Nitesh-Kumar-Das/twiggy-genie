@@ -47,6 +47,9 @@ PLACE = {"confirmation_id": PREVIEW_ID}
         "theek hai",
         "order kar do",
         "  YES  ",
+        "yes, confirm ₹2280",
+        "yes confirm rs 2,280",
+        "ok 2280",
     ],
 )
 def test_I11_affirmatives_confirm(text: str) -> None:
@@ -64,6 +67,11 @@ def test_I11_affirmatives_confirm(text: str) -> None:
         "",
         "yesterday",
         "ok wait",
+        "yes but add 2",
+        "yes, 2 more",
+        "yes 2",
+        "ok, 10",
+        "2280",
     ],
 )
 def test_I11_anything_else_is_not_a_confirmation(text: str) -> None:

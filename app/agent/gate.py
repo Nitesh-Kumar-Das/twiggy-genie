@@ -9,7 +9,8 @@ BLOCKED = (
 )
 AFFIRMATIVE = re.compile(
     r"^(yes|y|yeah|yep|yup|ok|okay|sure|confirm|confirmed|place it|place the order|go ahead|"
-    r"do it|haan|ha|haa|theek hai|kar do|order kar do)[.! ]*$",
+    r"do it|haan|ha|haa|theek hai|kar do|order kar do)"
+    r"([, ]+(confirm(ed)? *)?(₹|rs\.? *|inr *)?\d[\d,]{2,})?[.! ]*$",
     re.IGNORECASE,
 )
 
