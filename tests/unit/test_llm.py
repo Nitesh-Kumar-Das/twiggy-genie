@@ -142,3 +142,9 @@ async def test_rate_gate_is_off_at_zero(monkeypatch) -> None:
     for _ in range(100):
         await gate.wait(0)
     assert not gate.calls
+
+
+def test_default_client_times_out_and_does_not_retry_itself() -> None:
+    client = LLM(model="m").client
+    assert client.timeout == llm_module.TIMEOUT_SECONDS
+    assert client.max_retries == 0
