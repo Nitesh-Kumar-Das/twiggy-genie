@@ -14,7 +14,9 @@ import {
 import CartPanel from '../components/CartPanel'
 import MessageList, { type ChatItem } from '../components/MessageList'
 import type { ToolResult } from '../components/TraceCard'
+import VoiceButton from '../components/VoiceButton'
 import { previewState } from '../preview'
+import { speak } from '../speech'
 import { readEvents, type SseEvent, textChunks } from '../sse'
 
 const DROPPED =
@@ -91,17 +93,19 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
     else if (event === 'error') add({ kind: 'error', text: d.message })
   }
 
-  async function talk(message: string, confirm = false) {
+  async function talk(message: string, confirm = false): Promise<string> {
     setBusy(true)
     add({ kind: 'user', text: confirm ? 'Place this order.' : message, confirm })
     let started = false
     let finished = false
+    let reply = ''
     try {
       const conversation_id = localStorage.getItem(CONVERSATION_KEY) ?? undefined
       const res = await send('/api/chat', 'POST', { conversation_id, message: confirm ? '' : message, confirm })
       started = true
       for await (const event of readEvents(textChunks(res))) {
         handle(event)
+        if (event.event === 'token') reply += (event.data as EventData).text
         if (event.event === 'done' || event.event === 'error') finished = true
       }
       if (!finished) add({ kind: 'error', text: DROPPED })
@@ -111,6 +115,19 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
       setBusy(false)
       refreshCart()
     }
+    return reply
+  }
+
+  async function voice(text: string) {
+    speak(await talk(text))
+  }
+
+  function voiceFailed(error: string) {
+    const text =
+      error === 'not-allowed'
+        ? 'The microphone is blocked. Allow it for this site, or type instead.'
+        : `Voice input stopped (${error}). Try again, or type instead.`
+    add({ kind: 'error', text })
   }
 
   function submit(event: FormEvent) {
@@ -181,11 +198,12 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
             id="message"
             rows={1}
             maxLength={2000}
-            placeholder="Ask for a dish or a budget"
+            placeholder="Ask for a dish"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKey}
           />
+          <VoiceButton disabled={busy} onHeard={voice} onError={voiceFailed} />
           <button disabled={busy || !draft.trim()}>Send</button>
         </form>
       </main>
