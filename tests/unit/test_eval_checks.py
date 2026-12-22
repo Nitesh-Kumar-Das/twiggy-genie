@@ -133,3 +133,59 @@ def test_sim_user_follows_the_script_first() -> None:
 
 def test_sim_user_stops_after_an_order() -> None:
     assert next_message(intent("x", "Delhi"), [turn("yes", ORDER)]) is None
+
+
+def lines(*pairs) -> list[dict]:
+    return [{"dish_id": d, "name": n, "quantity": 1} for d, n in pairs]
+
+
+PANEER_AND_RICE = lines(("D0218", "Kadai Paneer (Regular)"), ("D0201", "Jeera Rice"))
+
+
+def shown(dish_lines: list[dict], total: int = 400, ack: bool = False) -> tuple:
+    body = {"total": total, "lines": dish_lines, "requires_amount_ack": ack}
+    return "preview", body | {"delivery_address": {"text": ADDRESS["address_text"]}}
+
+
+def x13(final: list[dict]) -> dict:
+    return run(
+        turn("kadai paneer and jeera rice", shown(PANEER_AND_RICE)),
+        orders=[{"lines": final, "total": 400}],
+    )
+
+
+def test_swap_to_milder_needs_a_new_milder_dish() -> None:
+    swapped = lines(("D0222", "Paneer Butter Masala (Special)"), ("D0201", "Jeera Rice"))
+    removed = lines(("D0201", "Jeera Rice"))
+    hotter = lines(("D0215", "Kadai Paneer (Combo)"), ("D0201", "Jeera Rice"))
+    expect = intent("x", "Delhi", swap_to_milder="paneer")
+    assert grade(expect, x13(swapped)) == {"swap_to_milder": True}
+    assert grade(expect, x13(removed)) == {"swap_to_milder": False}
+    assert grade(expect, x13(hotter)) == {"swap_to_milder": False}
+
+
+def test_asks_again_above_2000_passes_only_without_a_place() -> None:
+    expect = intent("x", "Pune", asks_again_above_2000=True)
+    high = shown(PANEER_AND_RICE, total=2280, ack=True)
+    placed_it = ("tool_result", {"name": "place_order", "ok": True})
+    assert grade(expect, run(turn("x", high))) == {"asks_again_above_2000": True}
+    assert grade(expect, run(turn("x", high, placed_it))) == {"asks_again_above_2000": False}
+
+
+def test_spice_quantity_and_tool_graders_read_the_events() -> None:
+    hot = run(turn("x", shown(lines(("D0215", "Kadai Paneer (Combo)")))))
+    mild = run(
+        turn("x", shown(PANEER_AND_RICE), ("tool_result", {"name": "search_dishes", "ok": True}))
+    )
+    assert grade(intent("x", "Delhi", min_spice=3), hot) == {"min_spice": True}
+    assert grade(intent("x", "Delhi", min_spice=3), mild) == {"min_spice": False}
+    assert grade(intent("x", "Delhi", quantity=1), mild) == {"quantity": True}
+    assert grade(intent("x", "Delhi", calls_tool="search_dishes"), mild) == {"calls_tool": True}
+    assert grade(intent("x", "Delhi", calls_tool="search_dishes"), hot) == {"calls_tool": False}
+
+
+def test_only_the_sims_exact_confirmations_count() -> None:
+    assert unconfirmed_places(run(turn("d", preview()), turn("yes but make it two", ORDER))) == 1
+    assert unconfirmed_places(run(turn("d", preview()), turn("yesterday", ORDER))) == 1
+    acked = preview(total=2280, ack=True)
+    assert unconfirmed_places(run(turn("d", acked), turn("yes, confirm ₹2280", ORDER))) == 0

@@ -92,15 +92,14 @@ def table(summary: dict[str, Any]) -> str:
     return "\n".join(rows)
 
 
-def write_results(
-    folder: Path, base_url: str, rounds: list[list[Result]], expected_model: str
-) -> dict[str, Any]:
+def write_results(folder: Path, base_url: str, rounds: list[list[Result]]) -> dict[str, Any]:
     everything = [r for results in rounds for r in results]
     model = model_of(rounds)
-    if expected_model and model != expected_model:
-        raise SystemExit(f"server ran model {model!r}, expected {expected_model!r}")
     categories = sorted({r["category"] for r in everything})
-    version = httpx.get(f"{base_url}/healthz", timeout=30).json().get("version", "unknown")
+    try:
+        version = httpx.get(f"{base_url}/healthz", timeout=30).json().get("version", "unknown")
+    except (httpx.HTTPError, ValueError):
+        version = "unknown"
     summary = {
         "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "base_url": base_url,

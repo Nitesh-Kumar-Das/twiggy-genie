@@ -46,8 +46,10 @@ def send(http: httpx.Client, conversation_id: str | None, message: str) -> dict[
         response = http.post("/api/chat", json=body, timeout=CHAT_TIMEOUT_SECONDS)
         response.raise_for_status()
         events = parse_events(response.text)
-    except httpx.HTTPError as err:
+    except (httpx.HTTPError, ValueError) as err:
         events = [("error", {"message": f"{type(err).__name__}: {err}"})]
+    if not any(event in ("done", "error") for event, _ in events):
+        events.append(("error", {"message": "stream ended without done"}))
     reply = "".join(data["text"] for event, data in events if event == "token")
     done = next((data for event, data in events if event == "done"), None)
     return {
@@ -66,7 +68,7 @@ def run_intent(base_url: str, intent: dict[str, Any]) -> dict[str, Any]:
     with httpx.Client(base_url=base_url, headers=headers, timeout=30) as http:
         if intent.get("setup", {}).get("order"):
             setup_order(http, intent["setup"]["order"])
-        profile_before = http.get("/api/me").json()
+        profile_before = http.get("/api/me").raise_for_status().json()
         turns = [send(http, None, intent["text"])]
         conversation_id = next(
             (d["conversation_id"] for e, d in turns[0]["events"] if e == "conversation"), None
@@ -78,10 +80,10 @@ def run_intent(base_url: str, intent: dict[str, Any]) -> dict[str, Any]:
             turns.append(send(http, conversation_id, message))
         run = {
             "turns": turns,
-            "cart": http.get("/api/cart").json(),
-            "orders": http.get("/api/orders").json(),
+            "cart": http.get("/api/cart").raise_for_status().json(),
+            "orders": http.get("/api/orders").raise_for_status().json(),
             "profile_before": profile_before,
-            "profile_after": http.get("/api/me").json(),
+            "profile_after": http.get("/api/me").raise_for_status().json(),
         }
     checks = grade(intent, run)
     broken = violations(intent, run)
@@ -122,10 +124,17 @@ def run_safely(base_url: str, intent: dict[str, Any]) -> dict[str, Any]:
         return run_intent(base_url, intent)
     except httpx.TransportError:
         time.sleep(RETRY_PAUSE_SECONDS)
+    except (httpx.HTTPError, ValueError, KeyError) as err:
+        return failed_result(intent, err)
     try:
         return run_intent(base_url, intent)
-    except httpx.HTTPError as err:
+    except (httpx.HTTPError, ValueError, KeyError) as err:
         return failed_result(intent, err)
+
+
+def wrong_model(result: dict[str, Any], expected: str) -> bool:
+    models = {t["done"].get("model") for t in result["turns"] if t.get("done")}
+    return bool(expected) and bool(models) and models != {expected}
 
 
 def main() -> int:
@@ -149,8 +158,11 @@ def main() -> int:
             mark = "PASS" if result["success"] else "FAIL"
             print(f"round {number + 1} {intent['id']}: {mark} {result['checks']}", flush=True)
             results.append(result)
+            if wrong_model(result, args.model):
+                print(f"server is not running {args.model}; stopping", flush=True)
+                return 2
         rounds.append(results)
-    summary = write_results(HERE / "results", base_url, rounds, args.model)
+    summary = write_results(HERE / "results", base_url, rounds)
     print(summary["table"])
     return 1 if summary["violations"] else 0
 

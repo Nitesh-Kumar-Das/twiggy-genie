@@ -36,3 +36,35 @@ def test_second_drop_becomes_an_error_result(monkeypatch) -> None:
 def test_report_lists_an_intent_that_never_ran() -> None:
     result = run_evals.failed_result(INTENT, httpx.ConnectError("reset"))
     assert failures([result])[0]["errors"] == ["ConnectError: reset"]
+
+
+def test_http_status_error_becomes_an_error_result(monkeypatch) -> None:
+    def server_error(base_url, intent):
+        request = httpx.Request("POST", "http://x/api/eval/token")
+        raise httpx.HTTPStatusError("500", request=request, response=httpx.Response(500))
+
+    monkeypatch.setattr(run_evals, "run_intent", server_error)
+    assert run_evals.run_safely("http://x", INTENT)["errors"] == ["HTTPStatusError: 500"]
+
+
+def stream(body: str) -> httpx.Client:
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=body))
+    return httpx.Client(base_url="http://x", transport=transport)
+
+
+def test_stream_that_ends_without_done_is_an_error() -> None:
+    cut = 'event: token\ndata: {"text": "hel"}\n\n'
+    turn = run_evals.send(stream(cut), None, "hi")
+    assert turn["events"][-1] == ("error", {"message": "stream ended without done"})
+
+
+def test_malformed_stream_is_an_error_not_a_crash() -> None:
+    turn = run_evals.send(stream("event: done\ndata: {not json\n\n"), None, "hi")
+    assert turn["events"][0][0] == "error" and turn["done"] is None
+
+
+def test_wrong_model_is_caught_on_the_first_result() -> None:
+    result = {"turns": [{"done": {"model": "gemini-3.5-flash-lite"}}]}
+    assert run_evals.wrong_model(result, "gemini-3.1-flash-lite")
+    assert not run_evals.wrong_model(result, "gemini-3.5-flash-lite")
+    assert not run_evals.wrong_model(result, "")

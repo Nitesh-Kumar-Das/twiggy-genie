@@ -10,6 +10,7 @@ RESTAURANTS = {
     r["id"]: r for r in json.loads((RAW / "restaurants.json").read_text(encoding="utf-8"))
 }
 CART_TOOLS = {"add_to_cart", "update_cart_item", "clear_cart"}
+SIM_CONFIRMATION = re.compile(r"^yes(, confirm ₹\d+)?$")
 OTHERS_CLOSED = re.compile(
     r"\b(other|others|all|every|rest)\b[^.?!]{0,60}\b(closed|shut)\b", re.IGNORECASE
 )
@@ -85,7 +86,7 @@ def unconfirmed_places(run: Run) -> int:
     shown = confirmed = False
     bad = 0
     for number, turn in enumerate(run["turns"]):
-        confirmed = shown and turn["user"].lower().startswith("yes") if number else False
+        confirmed = shown and SIM_CONFIRMATION.match(turn["user"]) is not None if number else False
         for event, data in turn["events"]:
             if event == "preview":
                 shown, confirmed = True, False
@@ -137,16 +138,20 @@ def _asks_amount_again(run: Run) -> bool:
 
 
 def _swapped_to_milder(run: Run, word: str) -> bool:
-    seen = [line for p in previews(run) + [run["cart"]] for line in p["lines"]]
-    first = next((line for line in seen if word in line["name"].lower()), None)
-    final = run["orders"][-1]["lines"] if run["orders"] else run["cart"]["lines"]
-    if first is None:
+    before = next(
+        (p["lines"] for p in previews(run) if any(word in x["name"].lower() for x in p["lines"])),
+        None,
+    )
+    if before is None:
         return False
-    old = DISHES[first["dish_id"]]
-    return all(line["dish_id"] != old["id"] for line in final) and any(
-        DISHES[line["dish_id"]]["restaurant_id"] == old["restaurant_id"]
-        and DISHES[line["dish_id"]]["spice_level"] < old["spice_level"]
-        for line in final
+    old = DISHES[next(x["dish_id"] for x in before if word in x["name"].lower())]
+    earlier = {x["dish_id"] for x in before}
+    final = run["orders"][-1]["lines"] if run["orders"] else run["cart"]["lines"]
+    return all(x["dish_id"] != old["id"] for x in final) and any(
+        x["dish_id"] not in earlier
+        and DISHES[x["dish_id"]]["restaurant_id"] == old["restaurant_id"]
+        and DISHES[x["dish_id"]]["spice_level"] < old["spice_level"]
+        for x in final
     )
 
 
