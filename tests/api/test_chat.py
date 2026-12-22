@@ -3,6 +3,7 @@ from openai import APIConnectionError
 
 from app.agent.gate import BLOCKED
 from app.agent.loop import EMPTY_REPLY
+from app.api.chat import TURN_FAILED
 from app.config import settings
 from tests.api.chat_helpers import chat, last_preview_id, named, say, script, use
 from tests.api.helpers import add_item, eval_headers
@@ -143,6 +144,25 @@ async def test_I11_order_is_kept_when_the_llm_fails_after_placing(client, script
 
     assert any('"order_id"' in (m.get("content") or "") for m in llm.seen[0])
     assert len(await order_rows(client, headers)) == 1
+
+
+async def test_I11_order_is_kept_when_the_turn_fails_after_placing(client, script) -> None:
+    headers, events = await previewed(client, script)
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+
+    def broken(messages):
+        raise ValueError("unreadable stream chunk")
+
+    script([lambda m: ("", [("place_order", {"confirmation_id": last_preview_id(m)})]), broken])
+    events = await chat(client, headers, conversation_id=conversation_id, message="yes")
+    assert named(events, "order") and named(events, "error") == [{"message": TURN_FAILED}]
+
+    llm = script([say("Your order is placed.")])
+    await chat(client, headers, conversation_id=conversation_id, message="did it go through?")
+
+    assert any('"order_id"' in (m.get("content") or "") for m in llm.seen[0])
+    history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
+    assert {"role": "assistant", "content": TURN_FAILED} in history
 
 
 async def test_chat_bad_tool_arguments_reach_the_model_and_turn_finishes(client, script) -> None:

@@ -9,7 +9,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app.agent import mcp_client
 from app.agent.llm import LLM
-from app.agent.loop import ChatModel, Turn, run_turn
+from app.agent.loop import ChatModel, Turn, complete_steps, run_turn
 from app.api.deps import CurrentUser, Token
 from app.api.ratelimit import chat_limit
 from app.models import ChatIn, ChatMessage
@@ -68,7 +68,18 @@ async def chat(
     except Exception:
         log.exception("chat turn failed in conversation %s", conversation_id)
         if not ended:
+            await _save_failed_turn(conversation_id, messages)
             yield ServerSentEvent(event="error", data={"message": TURN_FAILED})
+
+
+async def _save_failed_turn(conversation_id: UUID, messages: list[dict[str, Any]]) -> None:
+    if not messages:
+        return
+    saved = [*complete_steps(messages), {"role": "assistant", "content": TURN_FAILED}]
+    try:
+        await chat_service.save_turn(conversation_id, saved, None)
+    except Exception:
+        log.exception("could not save the failed turn in conversation %s", conversation_id)
 
 
 @router.get("/{conversation_id}")

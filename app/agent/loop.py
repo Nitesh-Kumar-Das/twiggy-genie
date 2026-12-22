@@ -97,6 +97,15 @@ async def _run_tool(
     messages.append(_tool_message(call_id, text))
 
 
+def complete_steps(messages: list[Message]) -> list[Message]:
+    for index in range(len(messages) - 1, -1, -1):
+        calls = messages[index].get("tool_calls")
+        if calls:
+            finished = len(messages) - index - 1 >= len(calls)
+            return messages if finished else messages[:index]
+    return messages
+
+
 def _needs_preview(batch: list[Event]) -> bool:
     needed = has_lines = False
     for name, data in batch:
