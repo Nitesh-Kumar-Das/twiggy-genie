@@ -102,6 +102,15 @@ class Profile(BaseModel):
     is_eval: bool
 
 
+class ProfileOut(BaseModel):
+    name: str
+    city: str
+    address_text: str
+    diet: Diet
+    allergens: list[Allergen]
+    default_budget: int
+
+
 class TokenOut(BaseModel):
     token: str
 

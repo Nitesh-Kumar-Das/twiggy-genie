@@ -9,13 +9,15 @@ from app.api import auth, cart, catalog, health, me, orders
 from app.api import eval as eval_api
 from app.config import settings
 from app.errors import DomainError
+from app.mcp import server as mcp_server
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await db.open_pool(settings.database_url)
     try:
-        yield
+        async with mcp_server.mcp.session_manager.run():
+            yield
     finally:
         await db.close_pool()
 
@@ -28,6 +30,7 @@ app.include_router(catalog.router)
 app.include_router(cart.router)
 app.include_router(orders.router)
 app.include_router(eval_api.router)
+app.mount("/", mcp_server.http_app)
 
 
 @app.exception_handler(DomainError)
