@@ -1,4 +1,5 @@
 from app.agent.gate import BLOCKED
+from app.config import settings
 from tests.api.chat_helpers import chat, last_preview_id, named, say, script, use
 from tests.api.helpers import eval_headers
 
@@ -33,6 +34,7 @@ async def test_chat_text_reply_streams_tokens_and_saves_history(client, script) 
     done = named(events, "done")[0]
     assert done["tool_calls"] == 0
     assert done["usage"]["prompt_tokens"] == 100
+    assert done["model"] == settings.llm_model
     history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
     assert history == [
         {"role": "user", "content": "I'm hungry"},

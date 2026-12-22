@@ -115,4 +115,12 @@ async def run_turn(
         "completion_tokens": completion_tokens,
         "cost_usd": cost_usd(prompt_tokens, completion_tokens),
     }
-    yield "done", {"usage": usage, "latency_ms": _ms(started), "tool_calls": tool_calls}
+    yield (
+        "done",
+        {
+            "usage": usage,
+            "latency_ms": _ms(started),
+            "tool_calls": tool_calls,
+            "model": settings.llm_model,
+        },
+    )
