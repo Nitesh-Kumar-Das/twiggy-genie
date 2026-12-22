@@ -1,10 +1,13 @@
 import httpx
+import httpx2
 import pytest
 from openai import APIConnectionError
 
 from app.agent.loop import OUT_OF_STEPS
+from app.api import chat as chat_api
 from app.api.ratelimit import chat_limit
 from app.config import settings
+from app.main import app
 from tests.api.chat_helpers import chat, named, say, script, use
 from tests.api.helpers import bearer, eval_headers
 
@@ -95,3 +98,20 @@ async def test_chat_bad_conversation_id_is_422(client, script, bad) -> None:
         "/api/chat", json={"conversation_id": bad, "message": "hi"}, headers=headers
     )
     assert response.status_code == 422
+
+
+async def test_chat_unreachable_mcp_ends_with_error_and_saves_nothing(client, script) -> None:
+    def refuse(request):
+        raise httpx2.ConnectError("connection refused")
+
+    app.dependency_overrides[chat_api.mcp_transport] = lambda: httpx2.MockTransport(refuse)
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script([say("never reached")])
+
+    events = await chat(client, headers, message="hi")
+
+    assert named(events, "error")
+    assert not named(events, "done")
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+    history = await client.get(f"/api/chat/{conversation_id}", headers=headers)
+    assert history.json() == []

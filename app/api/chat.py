@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterable
 from typing import Annotated, Any
 from uuid import UUID
@@ -15,6 +16,7 @@ from app.models import ChatIn, ChatMessage
 from app.services import chat_service
 
 router = APIRouter(prefix="/api/chat")
+log = logging.getLogger(__name__)
 
 CONFIRM_TEXT = "Yes, place this order."
 
@@ -48,10 +50,15 @@ async def chat(
     turn = Turn(history, data.message.strip() or CONFIRM_TEXT, data.confirm)
     messages: list[dict[str, Any]] = []
     finished = False
-    async with mcp_client.connect(token, transport) as mcp:
-        async for name, payload in run_turn(llm, mcp, turn, messages):
-            finished = name == "done"
-            yield ServerSentEvent(event=name, data=payload)
+    try:
+        async with mcp_client.connect(token, transport) as mcp:
+            async for name, payload in run_turn(llm, mcp, turn, messages):
+                finished = name == "done"
+                yield ServerSentEvent(event=name, data=payload)
+    except Exception:
+        log.exception("chat turn failed")
+        finished = False
+        yield ServerSentEvent(event="error", data={"message": "Something went wrong. Try again."})
     if finished:
         await chat_service.save_turn(conversation_id, messages)
 
