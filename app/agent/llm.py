@@ -13,7 +13,7 @@ from app.config import settings
 
 log = logging.getLogger(__name__)
 
-RETRY_DELAY_SECONDS = 1.0
+RETRY_DELAYS_SECONDS = (1.0, 4.0)
 TIMEOUT_SECONDS = 60.0
 NO_KEY = "unset"
 TRANSIENT = (APIConnectionError, RateLimitError, InternalServerError)
@@ -93,11 +93,12 @@ class LLM:
         )
 
     async def _open(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Any:
-        try:
-            return await self._create(messages, tools)
-        except TRANSIENT as err:
-            log.info("retrying LLM call after %s", type(err).__name__)
-            await asyncio.sleep(RETRY_DELAY_SECONDS)
+        for delay in RETRY_DELAYS_SECONDS:
+            try:
+                return await self._create(messages, tools)
+            except TRANSIENT as err:
+                log.info("retrying LLM call in %.0f s after %s", delay, type(err).__name__)
+                await asyncio.sleep(delay)
         return await self._create(messages, tools)
 
     async def stream(

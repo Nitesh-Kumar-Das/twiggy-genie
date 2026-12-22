@@ -2,7 +2,7 @@ from types import SimpleNamespace as NS
 
 import httpx
 import pytest
-from openai import APIConnectionError, BadRequestError
+from openai import APIConnectionError, BadRequestError, InternalServerError
 
 from app.agent import llm as llm_module
 from app.agent.llm import LLM, Reply, cost_usd
@@ -50,8 +50,15 @@ async def collect(client: FakeClient) -> tuple[list[str], Reply]:
 
 
 @pytest.fixture(autouse=True)
-def no_wait(monkeypatch) -> None:
-    monkeypatch.setattr(llm_module, "RETRY_DELAY_SECONDS", 0)
+def no_wait(monkeypatch) -> list[float]:
+    waits: list[float] = []
+
+    async def record(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(llm_module.asyncio, "sleep", record)
+    monkeypatch.setattr(settings, "llm_requests_per_minute", 0)
+    return waits
 
 
 async def test_stream_joins_text_tool_call_pieces_and_usage() -> None:
@@ -110,11 +117,21 @@ async def test_transient_error_is_retried_once() -> None:
     assert texts == ["ok"] and client.calls == 2
 
 
-async def test_second_transient_error_is_raised() -> None:
+async def test_overloaded_model_is_retried_twice_with_growing_waits(no_wait) -> None:
+    response = httpx.Response(503, request=REQUEST)
+    overloaded = InternalServerError("overloaded", response=response, body=None)
+    client = FakeClient(overloaded, overloaded, [chunk(content="ok")])
+    texts, _ = await collect(client)
+    assert texts == ["ok"] and client.calls == 3
+    assert no_wait == [1.0, 4.0]
+
+
+async def test_third_transient_error_is_raised() -> None:
     error = APIConnectionError(request=REQUEST)
-    client = FakeClient(error, error)
+    client = FakeClient(error, error, error)
     with pytest.raises(APIConnectionError):
         await collect(client)
+    assert client.calls == 3
 
 
 async def test_bad_request_is_not_retried() -> None:
