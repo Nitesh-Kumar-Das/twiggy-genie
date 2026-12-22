@@ -20,7 +20,7 @@ async def previewed(client, script):
         [
             use(("add_to_cart", {"dish_id": "D0001"})),
             use(("preview_order", {})),
-            say("Total ₹343. Shall I place this order?"),
+            say("Total ₹343."),
         ]
     )
     events = await chat(client, headers, message="one masala dosa")

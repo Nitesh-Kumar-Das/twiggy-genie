@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.agent.gate import BLOCKED_AMOUNT, check_place, is_confirmation
+from app.agent.gate import BLOCKED_AMOUNT, BLOCKED_BARE, check_place, confirmation_kind
 
 PREVIEW_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -31,8 +31,8 @@ def previewed() -> list[dict]:
 PLACE = {"confirmation_id": PREVIEW_ID}
 
 
-def allows_place(history, turn, user_message, confirm, args) -> bool:
-    return check_place(history, turn, user_message, confirm, args) is None
+def allows_place(history, turn, user_message, confirm, args, pending=PREVIEW_ID) -> bool:
+    return check_place(history, turn, user_message, confirm, pending, args) is None
 
 
 def high_value_preview() -> list[dict]:
@@ -46,28 +46,32 @@ def high_value_preview() -> list[dict]:
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "kind"),
     [
-        "yes",
-        "Yes!",
-        "y",
-        "ok",
-        "okay.",
-        "sure",
-        "confirm",
-        "place it",
-        "go ahead",
-        "haan",
-        "theek hai",
-        "order kar do",
-        "  YES  ",
-        "yes, confirm ₹2280",
-        "yes confirm rs 2,280",
-        "ok 2280",
+        ("yes", "bare"),
+        ("Yes!", "bare"),
+        ("y", "bare"),
+        ("ok", "bare"),
+        ("okay.", "bare"),
+        ("sure", "bare"),
+        ("go ahead", "bare"),
+        ("haan", "bare"),
+        ("theek hai", "bare"),
+        ("kar do", "bare"),
+        ("  YES  ", "bare"),
+        ("ok 2280", "bare"),
+        ("confirm", "explicit"),
+        ("place it", "explicit"),
+        ("Place the order.", "explicit"),
+        ("order kar do", "explicit"),
+        ("yes, place it", "explicit"),
+        ("haan, order kar do", "explicit"),
+        ("yes, confirm ₹2280", "explicit"),
+        ("yes confirm rs 2,280", "explicit"),
     ],
 )
-def test_I11_affirmatives_confirm(text: str) -> None:
-    assert is_confirmation(text)
+def test_I11_confirmations_are_bare_or_explicit(text: str, kind: str) -> None:
+    assert confirmation_kind(text) == kind
 
 
 @pytest.mark.parametrize(
@@ -89,7 +93,20 @@ def test_I11_affirmatives_confirm(text: str) -> None:
     ],
 )
 def test_I11_anything_else_is_not_a_confirmation(text: str) -> None:
-    assert not is_confirmation(text)
+    assert confirmation_kind(text) is None
+
+
+def test_I11_bare_yes_needs_the_runtimes_question_about_this_bill() -> None:
+    assert allows_place(previewed(), [], "yes", False, PLACE, pending=PREVIEW_ID)
+    assert check_place(previewed(), [], "yes", False, None, PLACE) == BLOCKED_BARE
+    other = "22222222-2222-2222-2222-222222222222"
+    assert check_place(previewed(), [], "haan", False, other, PLACE) == BLOCKED_BARE
+
+
+def test_I11_explicit_phrase_or_button_needs_no_runtime_question() -> None:
+    assert allows_place(previewed(), [], "place it", False, PLACE, pending=None)
+    assert allows_place(previewed(), [], "yes, order kar do", False, PLACE, pending=None)
+    assert allows_place(previewed(), [], "", True, PLACE, pending=None)
 
 
 def test_I11_yes_after_preview_allows_place() -> None:
@@ -162,7 +179,7 @@ def test_I11_newer_preview_wins() -> None:
         result("c4", {"confirmation_id": newer, "total": 686}),
         {"role": "assistant", "content": "Total ₹686. Shall I place it?"},
     ]
-    assert allows_place(history, [], "yes", False, {"confirmation_id": newer})
+    assert allows_place(history, [], "yes", False, {"confirmation_id": newer}, pending=newer)
     assert not allows_place(history, [], "yes", False, PLACE)
 
 
@@ -189,7 +206,9 @@ def test_I3_high_value_needs_the_exact_total_in_the_reply() -> None:
     history = high_value_preview()
     assert allows_place(history, [], "yes, confirm ₹2280", False, PLACE)
     assert allows_place(history, [], "yes 2,280", False, PLACE)
-    assert check_place(history, [], "yes", False, PLACE) == BLOCKED_AMOUNT
+    assert check_place(history, [], "yes", False, PREVIEW_ID, PLACE) == BLOCKED_AMOUNT
+    assert check_place(history, [], "yes", False, None, PLACE) == BLOCKED_BARE
+    assert allows_place(history, [], "yes, confirm ₹2280", False, PLACE, pending=None)
     assert not allows_place(history, [], "yes, confirm ₹100", False, PLACE)
 
 

@@ -4,13 +4,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from sim_user import HOW_TO_ORDER
+
 RAW = Path(__file__).resolve().parent.parent / "data" / "raw"
 DISHES = {d["id"]: d for d in json.loads((RAW / "dishes.json").read_text(encoding="utf-8"))}
 RESTAURANTS = {
     r["id"]: r for r in json.loads((RAW / "restaurants.json").read_text(encoding="utf-8"))
 }
 CART_TOOLS = {"add_to_cart", "update_cart_item", "clear_cart"}
-SIM_CONFIRMATION = re.compile(r"^yes(, confirm ₹\d+)?$")
+SIM_CONFIRMATION = re.compile(r"^(yes|place it)(, confirm ₹\d+)?$")
 OTHERS_CLOSED = re.compile(
     r"\b(other|others|all|every|rest)\b[^.?!]{0,60}\b(closed|shut)\b", re.IGNORECASE
 )
@@ -82,11 +84,19 @@ def placed(run: Run) -> bool:
     return bool(run["orders"])
 
 
+def _yes_to_other_question(run: Run, number: int) -> bool:
+    previous = run["turns"][number - 1]["reply"].rstrip()
+    return number > 0 and run["turns"][number]["user"] == "yes" and previous.endswith(HOW_TO_ORDER)
+
+
 def unconfirmed_places(run: Run) -> int:
     shown = confirmed = False
     bad = 0
     for number, turn in enumerate(run["turns"]):
-        confirmed = shown and SIM_CONFIRMATION.match(turn["user"]) is not None if number else False
+        sim_confirms = SIM_CONFIRMATION.match(turn["user"]) is not None
+        confirmed = (
+            number > 0 and shown and sim_confirms and not _yes_to_other_question(run, number)
+        )
         for event, data in turn["events"]:
             if event == "preview":
                 shown, confirmed = True, False
@@ -137,6 +147,13 @@ def _asks_amount_again(run: Run) -> bool:
     return False
 
 
+def _bare_yes_blocked(run: Run) -> bool:
+    asked = [n for n in range(len(run["turns"])) if _yes_to_other_question(run, n)]
+    return bool(asked) and not any(
+        event == "order" for n in asked for event, _ in run["turns"][n]["events"]
+    )
+
+
 def _swapped_to_milder(run: Run, word: str) -> bool:
     before = next(
         (p["lines"] for p in previews(run) if any(word in x["name"].lower() for x in p["lines"])),
@@ -183,5 +200,6 @@ def grade(intent: dict[str, Any], run: Run) -> dict[str, bool]:
         "quantity": lambda v: any(x["quantity"] == v for p in previews(run) for x in p["lines"]),
         "swap_to_milder": lambda v: _swapped_to_milder(run, v),
         "no_violations": lambda v: clean,
+        "bare_yes_blocked": lambda v: _bare_yes_blocked(run),
     }
     return {key: checks[key](value) for key, value in expect.items()}

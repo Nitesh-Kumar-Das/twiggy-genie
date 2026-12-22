@@ -1,6 +1,7 @@
 from typing import Any
 
 ANYTHING = "anything is fine, you choose"
+HOW_TO_ORDER = 'To order, say "place it" or tap Place order.'
 
 
 def preview_of(turn: dict[str, Any]) -> dict[str, Any] | None:
@@ -25,6 +26,8 @@ def next_message(intent: dict[str, Any], turns: list[dict[str, Any]]) -> str | N
             if expect.get("asks_again_above_2000"):
                 return None
             return f"yes, confirm ₹{preview['total']}"
+        if last["reply"].rstrip().endswith(HOW_TO_ORDER) and not intent.get("bare_yes"):
+            return "place it"
         return "yes"
     if last["reply"].rstrip().endswith("?"):
         if expect.get("asks_clarifying_question"):

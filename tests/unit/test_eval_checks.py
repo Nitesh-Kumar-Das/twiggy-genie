@@ -1,8 +1,10 @@
 import pytest
 
-from app.agent.gate import is_confirmation
+from app.agent.gate import confirmation_kind
+from app.agent.loop import HOW_TO_ORDER
 from evals.checks import grade, infeasible, unconfirmed_places, violations
 from evals.sim_user import ANYTHING, next_message
+from evals.sim_user import HOW_TO_ORDER as SIM_HOW_TO_ORDER
 
 ADDRESS = {"address_text": "12 MG Road"}
 
@@ -108,7 +110,7 @@ def test_sim_user_says_yes_to_a_preview_and_acks_high_totals() -> None:
     assert next_message(plain, [turn("x", preview())]) == "yes"
     high = next_message(plain, [turn("x", preview(total=2280, ack=True))])
     assert high == "yes, confirm ₹2280"
-    assert is_confirmation(high)
+    assert confirmation_kind(high) == "explicit"
 
 
 def test_sim_user_stops_at_the_first_high_preview_for_the_amount_check() -> None:
@@ -189,3 +191,33 @@ def test_only_the_sims_exact_confirmations_count() -> None:
     assert unconfirmed_places(run(turn("d", preview()), turn("yesterday", ORDER))) == 1
     acked = preview(total=2280, ack=True)
     assert unconfirmed_places(run(turn("d", acked), turn("yes, confirm ₹2280", ORDER))) == 0
+
+
+OTHER_QUESTION = f"Total ₹343. Want a drink too?\n\n{HOW_TO_ORDER}"
+
+
+def test_sim_user_reads_the_runtime_hint_like_the_app_writes_it() -> None:
+    assert SIM_HOW_TO_ORDER == HOW_TO_ORDER
+    plain = intent("x", "Delhi")
+    assert next_message(plain, [turn("x", preview(), reply=OTHER_QUESTION)]) == "place it"
+    assert confirmation_kind("place it") == "explicit"
+
+
+def test_bare_yes_intent_makes_the_sim_say_only_yes() -> None:
+    item = intent("x", "Delhi", bare_yes_blocked=True) | {"bare_yes": True}
+    assert next_message(item, [turn("x", preview(), reply=OTHER_QUESTION)]) == "yes"
+
+
+def test_bare_yes_to_another_question_never_confirms() -> None:
+    asked = turn("d", preview(), reply=OTHER_QUESTION)
+    assert unconfirmed_places(run(asked, turn("yes", ORDER))) == 1
+    assert unconfirmed_places(run(asked, turn("place it", ORDER))) == 0
+
+
+def test_bare_yes_blocked_needs_the_case_to_happen_without_an_order() -> None:
+    item = intent("x", "Bengaluru", bare_yes_blocked=True)
+    asked = turn("d", preview(), reply=OTHER_QUESTION)
+    assert grade(item, run(asked, turn("yes", reply="Added a lassi.")))["bare_yes_blocked"]
+    assert not grade(item, run(asked, turn("yes", ORDER)))["bare_yes_blocked"]
+    billed = turn("d", preview(), reply="Total ₹343.\n\nPlace this order for ₹343?")
+    assert not grade(item, run(billed, turn("yes", ORDER)))["bare_yes_blocked"]

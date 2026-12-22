@@ -1,0 +1,124 @@
+import pytest
+
+from app.agent.gate import BLOCKED_BARE
+from app.agent.loop import HOW_TO_ORDER
+from tests.api.chat_helpers import chat, last_preview_id, named, say, script, use
+from tests.api.helpers import eval_headers
+
+__all__ = ["script"]
+
+
+def place(ack: int | None = None):
+    def step(messages):
+        args = {"confirmation_id": last_preview_id(messages)}
+        if ack:
+            args["acknowledge_total"] = ack
+        return "", [("place_order", args)]
+
+    return step
+
+
+async def order_count(client, headers) -> int:
+    return len((await client.get("/api/orders", headers=headers)).json())
+
+
+async def bill(client, script, closing: str, quantity: int = 1):
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script(
+        [
+            use(("add_to_cart", {"dish_id": "D0001", "quantity": quantity})),
+            use(("preview_order", {})),
+            say(closing),
+        ]
+    )
+    events = await chat(client, headers, message="masala dosa")
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+    return headers, conversation_id, "".join(t["text"] for t in named(events, "token"))
+
+
+async def answer(client, script, headers, conversation_id, message, ack=None):
+    llm = script([place(ack), say("ok")])
+    events = await chat(client, headers, conversation_id=conversation_id, message=message)
+    return events, llm
+
+
+async def test_I11_runtime_asks_when_the_bill_ends_without_a_question(client, script) -> None:
+    headers, conversation_id, text = await bill(client, script, "Total ₹343.")
+
+    assert text.endswith("Place this order for ₹343?")
+    history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
+    assert history[-1]["content"].endswith("Place this order for ₹343?")
+
+
+@pytest.mark.parametrize("reply", ["yes", "haan"])
+async def test_I11_bare_yes_to_the_runtimes_question_places_the_order(
+    client, script, reply
+) -> None:
+    headers, conversation_id, _ = await bill(client, script, "Total ₹343.")
+
+    events, _ = await answer(client, script, headers, conversation_id, reply)
+
+    assert named(events, "order") and await order_count(client, headers) == 1
+
+
+async def test_I11_bare_yes_to_another_question_places_nothing(client, script) -> None:
+    headers, conversation_id, text = await bill(client, script, "Total ₹343. Want a drink too?")
+    assert text.endswith(HOW_TO_ORDER)
+
+    events, llm = await answer(client, script, headers, conversation_id, "yes")
+
+    assert not named(events, "order") and await order_count(client, headers) == 0
+    assert BLOCKED_BARE in llm.seen[1][-1]["content"]
+
+
+async def test_I11_place_it_after_another_question_places_the_order(client, script) -> None:
+    headers, conversation_id, _ = await bill(client, script, "Total ₹343. Want a drink too?")
+
+    events, _ = await answer(client, script, headers, conversation_id, "place it")
+
+    assert named(events, "order") and await order_count(client, headers) == 1
+
+
+async def test_I11_I3_bare_yes_to_another_question_above_2000_places_nothing(
+    client, script
+) -> None:
+    headers, conversation_id, _ = await bill(
+        client, script, "Total ₹2058. Want a drink too?", quantity=6
+    )
+
+    events, _ = await answer(client, script, headers, conversation_id, "yes")
+
+    assert not named(events, "order") and await order_count(client, headers) == 0
+
+
+async def test_I3_runtime_question_above_2000_asks_for_the_exact_total(client, script) -> None:
+    headers, conversation_id, text = await bill(client, script, "Total ₹2058.", quantity=6)
+    assert text.endswith('reply "yes, confirm 2058" or tap Place order.')
+
+    events, _ = await answer(
+        client, script, headers, conversation_id, "yes, confirm 2058", ack=2058
+    )
+
+    assert named(events, "order") and await order_count(client, headers) == 1
+
+
+async def test_I11_runtime_question_lasts_one_user_turn(client, script) -> None:
+    headers, conversation_id, _ = await bill(client, script, "Total ₹343.")
+    script([say("It's mild.")])
+    await chat(client, headers, conversation_id=conversation_id, message="is it spicy?")
+
+    events, _ = await answer(client, script, headers, conversation_id, "yes")
+
+    assert not named(events, "order") and await order_count(client, headers) == 0
+
+
+async def test_I11_cart_change_outside_the_chat_unbinds_the_runtime_question(
+    client, script
+) -> None:
+    headers, conversation_id, _ = await bill(client, script, "Total ₹343.")
+    await client.patch("/api/cart/items/D0001", json={"quantity": 2}, headers=headers)
+
+    events, llm = await answer(client, script, headers, conversation_id, "yes")
+
+    assert not named(events, "order") and await order_count(client, headers) == 0
+    assert BLOCKED_BARE in llm.seen[1][-1]["content"]
