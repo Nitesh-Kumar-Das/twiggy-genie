@@ -1,6 +1,7 @@
+import re
 from collections.abc import Iterable
 
-from app.models import Allergen
+from app.models import Allergen, SearchQuery
 
 _GROUPS: dict[Allergen, tuple[str, ...]] = {
     "peanut": ("peanut", "peanuts", "groundnut", "groundnuts", "moongphali"),
@@ -58,3 +59,30 @@ def normalise_city(value: str) -> str:
     if key not in CITY_ALIASES:
         raise ValueError(f"unknown city: {value!r}")
     return CITY_ALIASES[key]
+
+
+SPICY = 3
+SPICE_WORDS: tuple[tuple[str, int | None, int | None], ...] = (
+    ("kam teekh[aie]|less spicy|not spicy|mild", None, SPICY - 1),
+    ("teekh[aie]|spicy", SPICY, None),
+)
+NUMBER_WORDS = frozenset(
+    {"ek", "do", "teen", "char", "chaar", "paanch", "one", "two", "three", "four", "five"}
+)
+
+
+def read_query_words(q: SearchQuery) -> SearchQuery:
+    words = re.findall(r"\w+", (q.query or "").lower())
+    text = " ".join(words)
+    min_spice, max_spice = q.min_spice, q.max_spice
+    for pattern, low, high in SPICE_WORDS:
+        text, found = re.subn(rf"\b(?:{pattern})\b", " ", text)
+        if found and low is not None:
+            min_spice = max(low, min_spice or 0)
+        if found and high is not None:
+            max_spice = high if max_spice is None else min(high, max_spice)
+    kept = [w for w in text.split() if w not in NUMBER_WORDS]
+    if kept == words:
+        return q
+    update = {"query": " ".join(kept) or None, "min_spice": min_spice, "max_spice": max_spice}
+    return q.model_copy(update=update)

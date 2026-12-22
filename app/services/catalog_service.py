@@ -16,6 +16,7 @@ from app.core.ranking import (
     top_dishes,
 )
 from app.core.sanitize import sanitize_description
+from app.core.synonyms import read_query_words
 from app.errors import DomainError
 from app.models import (
     AppliedProfile,
@@ -78,6 +79,7 @@ def _restaurant_passes(q: SearchQuery, r: Restaurant, now: datetime) -> bool:
 
 
 async def search(user: Profile, q: SearchQuery) -> SearchOut:
+    q = read_query_words(q)
     city = checked_city(q.city) if q.city else user.city
     async with db.connection() as conn:
         restaurants, dishes = await catalog.city_catalog(conn, city)
