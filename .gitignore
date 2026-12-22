@@ -16,3 +16,4 @@ web/dist/
 evals/results/*.tmp
 .DS_Store
 evals/results/
+scripts/smoke.sh

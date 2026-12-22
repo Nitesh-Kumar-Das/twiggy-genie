@@ -23,6 +23,7 @@ from scripts.check_sensitive import files_to_check, forbidden_path, git, problem
         "credentials.json",
         "mcp_config.json",
         "evals/results/latest.md",
+        "scripts/smoke.sh",
         "evals/results/20261222T102158Z_gemini-3.1-flash-lite.json",
     ],
 )
@@ -32,7 +33,14 @@ def test_sensitive_paths_are_forbidden(path: str) -> None:
 
 @pytest.mark.parametrize(
     "path",
-    ["app/main.py", "README.md", "evals/checks.py", "web/src/env.ts", "tests/docs_test.py"],
+    [
+        "app/main.py",
+        "README.md",
+        "evals/checks.py",
+        "web/src/env.ts",
+        "tests/docs_test.py",
+        "scripts/seed.py",
+    ],
 )
 def test_normal_paths_are_allowed(path: str) -> None:
     assert not forbidden_path(path)

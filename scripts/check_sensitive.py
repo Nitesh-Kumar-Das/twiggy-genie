@@ -8,6 +8,7 @@ FORBIDDEN_PATHS = re.compile(
     r"(^|/)\.env($|\.)"
     r"|^docs/"
     r"|^evals/results/"
+    r"|^scripts/smoke\.sh$"
     r"|(^|/)(CLAUDE|AGENTS)\.md$"
     r"|^\.claude/"
     r"|\.(pem|key|p12|pfx)$"
