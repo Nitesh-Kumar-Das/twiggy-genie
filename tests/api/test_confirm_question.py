@@ -1,9 +1,7 @@
-import json
-
 import pytest
 
 from app.agent.bill import bill_text
-from app.agent.gate import BLOCKED_AMOUNT, BLOCKED_BARE
+from app.agent.gate import BLOCKED_BARE
 from app.agent.loop import HOW_TO_ORDER
 from app.api import chat as chat_api
 from tests.api.chat_helpers import chat, last_preview_id, named, say, script, use
@@ -135,26 +133,62 @@ async def test_I11_a_failed_preview_continues_the_turn(client, script) -> None:
     assert tokens(events) == "Your cart is empty. What would you like?"
 
 
-async def test_I3_a_bill_above_2000_needs_the_exact_total(client, script) -> None:
-    headers, conversation_id, text = await bill(client, script, quantity=6)
-    assert text.endswith('reply "yes, confirm 2058" or tap Place order.')
+REMINDER = "This order is above ₹2,000. To place it, reply 'confirm 2058' or tap Place order."
 
-    events, _ = await answer(
-        client, script, headers, conversation_id, "yes, confirm 2058", ack=2058
-    )
+
+@pytest.mark.parametrize(
+    "reply", ["confirm 2058", "yes 2058", "haan 2058", "₹2,058", "yes, confirm 2058"]
+)
+async def test_I3_a_bill_above_2000_orders_on_the_exact_total(client, script, reply) -> None:
+    headers, conversation_id, text = await bill(client, script, quantity=6)
+    assert text.endswith('reply "confirm 2058" or tap Place order.')
+
+    events, _ = await answer(client, script, headers, conversation_id, reply, ack=2058)
 
     assert named(events, "order")[0]["total"] == 2058
     assert await order_count(client, headers) == 1
 
 
-async def test_I3_a_plain_yes_above_2000_places_nothing(client, script) -> None:
+@pytest.mark.parametrize("reply", ["yes", "haan", "place it", "yes 2000", "confirm 2085"])
+async def test_I3_less_than_the_exact_total_gets_a_fixed_reply_without_the_model(
+    client, script, reply
+) -> None:
     headers, conversation_id, _ = await bill(client, script, quantity=6)
 
-    events, llm = await answer(client, script, headers, conversation_id, "yes", ack=2058)
+    events, llm = await answer(client, script, headers, conversation_id, reply, ack=2058)
+
+    assert llm.seen == [] and tokens(events) == REMINDER
+    done = named(events, "done")[0]
+    assert done["usage"]["prompt_tokens"] == 0 and done["tool_calls"] == 0
+    assert await order_count(client, headers) == 0
+    history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
+    assert history[-1]["content"] == REMINDER
+
+
+@pytest.mark.parametrize("body", [{"message": "confirm 2058"}, {"confirm": True}])
+async def test_I3_the_exact_total_or_button_orders_after_two_reminders(
+    client, script, body
+) -> None:
+    headers, conversation_id, _ = await bill(client, script, quantity=6)
+    first = await chat(client, headers, conversation_id=conversation_id, message="yes")
+    await chat(client, headers, conversation_id=conversation_id, message="haan")
+    assert named(first, "preview")[0]["total"] == 2058
+    script([place(2058), say("ok")])
+
+    events = await chat(client, headers, conversation_id=conversation_id, **body)
+
+    assert named(events, "order") and await order_count(client, headers) == 1
+
+
+async def test_I3_a_cart_change_after_the_reminder_unbinds_the_bill(client, script) -> None:
+    headers, conversation_id, _ = await bill(client, script, quantity=6)
+    await chat(client, headers, conversation_id=conversation_id, message="yes")
+    method, url, body = CART_CHANGES["update"]
+    await client.request(method, url, headers=headers, **body)
+
+    events, _ = await answer(client, script, headers, conversation_id, "confirm 2058", ack=2058)
 
     assert not named(events, "order") and await order_count(client, headers) == 0
-    refusal = json.loads(llm.seen[1][-1]["content"])
-    assert refusal["error"]["message"] == BLOCKED_AMOUNT
 
 
 async def test_I11_runtime_question_lasts_one_user_turn(client, script) -> None:

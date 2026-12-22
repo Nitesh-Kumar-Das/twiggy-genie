@@ -10,7 +10,7 @@ from openai import APIError, BadRequestError, RateLimitError
 
 from app import clock
 from app.agent import events, gate
-from app.agent.bill import Speech, bill_text
+from app.agent.bill import AMOUNT_REMINDER, Speech, bill_text
 from app.agent.events import Event
 from app.agent.gate import Message
 from app.agent.llm import Reply, cost_usd
@@ -217,10 +217,24 @@ def _done(started: float, prompt: int, completion: int, tool_calls: int, answere
     )
 
 
+def _remind_amount(turn: Turn, bill: dict[str, Any], messages: list[Message]) -> list[Event]:
+    text = AMOUNT_REMINDER.format(total=bill["total"])
+    messages.append({"role": "user", "content": turn.user_message})
+    messages.append({"role": "assistant", "content": text})
+    turn.asked = bill["confirmation_id"]
+    return [("token", {"text": text}), ("preview", bill)]
+
+
 async def run_turn(
     llm: ChatModel, mcp: ToolRunner, turn: Turn, messages: list[Message]
 ) -> AsyncIterator[Event]:
     started = time.monotonic()
+    due = None if turn.confirm else gate.amount_due(turn.history, turn.user_message, turn.pending)
+    if due:
+        for event in _remind_amount(turn, due, messages):
+            yield event
+        yield _done(started, 0, 0, 0, True)
+        return
     system = [{"role": "system", "content": SYSTEM_PROMPT}, await _context(mcp, turn)]
     tools = await mcp.openai_tools()
     messages.append({"role": "user", "content": turn.user_message})

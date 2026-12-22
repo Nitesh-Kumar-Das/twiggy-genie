@@ -3,8 +3,11 @@ from typing import Any
 
 ASK = "Place this order for ₹{total}? (yes / haan)"
 ASK_ABOVE_LIMIT = (
-    'Place this order for ₹{total}? It is above ₹2,000, so reply "yes, confirm {total}" '
+    'Place this order for ₹{total}? It is above ₹2,000, so reply "confirm {total}" '
     "or tap Place order."
+)
+AMOUNT_REMINDER = (
+    "This order is above ₹2,000. To place it, reply 'confirm {total}' or tap Place order."
 )
 OVER_BUDGET = "This is over your usual budget."
 SENTENCE_END = re.compile(r"(?<!\bRs)(?<!\brs)[.!?]+[\"')\]]*\s+|\n+")

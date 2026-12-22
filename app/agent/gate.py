@@ -18,7 +18,8 @@ BLOCKED_BARE = (
     "the order, say it is not placed yet; the app shows the user how to place it. "
     "Do not call place_order again this turn."
 )
-AMOUNT = r"([, ]+(confirm(ed)? *)?(₹|rs\.? *|inr *)?(?P<amount>\d[\d,]{2,}))?[.! ]*$"
+NUMBER = r"(₹|rs\.? *|inr *)?(?P<amount>\d[\d,]{2,})"
+AMOUNT = rf"([, ]+(confirm(ed)? *)?{NUMBER})?[.! ]*$"
 BARE = r"(yes|y|yeah|yep|yup|ok|okay|sure|go ahead|do it|haan|ha|haa|theek hai|kar do)"
 PLACE = (
     r"(place it|place the order|place order|order it|order kar do|"
@@ -26,12 +27,14 @@ PLACE = (
 )
 EXPLICIT = re.compile(rf"^({BARE}[, ]+)?{PLACE}{AMOUNT}", re.IGNORECASE)
 AFFIRMATIVE = re.compile(rf"^{BARE}{AMOUNT}", re.IGNORECASE)
+AMOUNT_ONLY = re.compile(rf"^{NUMBER}[.! ]*$", re.IGNORECASE)
+KINDS = (("explicit", EXPLICIT), ("bare", AFFIRMATIVE), ("amount", AMOUNT_ONLY))
 
 Message = dict[str, Any]
 
 
 def _match(text: str) -> tuple[str, re.Match[str]] | None:
-    for kind, pattern in (("explicit", EXPLICIT), ("bare", AFFIRMATIVE)):
+    for kind, pattern in KINDS:
         match = pattern.match(text.strip())
         if match:
             return kind, match
@@ -88,6 +91,30 @@ def standing_preview(history: list[Message], turn: list[Message]) -> dict[str, A
     return latest_preview(_last_turn(history) + turn)
 
 
+def _shown_bill(
+    history: list[Message], pending: str | None
+) -> tuple[list[Message], dict[str, Any] | None]:
+    last = _last_turn(history)
+    shown = latest_preview(last)
+    if shown is None and pending:
+        earlier = latest_preview(history)
+        high = earlier is not None and earlier.get("requires_amount_ack")
+        if high and earlier.get("confirmation_id") == pending:
+            return history, earlier
+    return last, shown
+
+
+def amount_due(
+    history: list[Message], user_message: str, pending: str | None
+) -> dict[str, Any] | None:
+    _, shown = _shown_bill(history, pending)
+    if shown is None or not shown.get("requires_amount_ack"):
+        return None
+    if pending != shown.get("confirmation_id") or confirmation_kind(user_message) is None:
+        return None
+    return None if stated_amount(user_message) == shown.get("total") else shown
+
+
 def check_place(
     history: list[Message],
     turn: list[Message],
@@ -96,19 +123,19 @@ def check_place(
     pending: str | None,
     args: dict[str, Any],
 ) -> str | None:
-    last = _last_turn(history)
-    shown = latest_preview(last)
-    if shown is None or latest_preview(last + turn) != shown:
+    since_bill, shown = _shown_bill(history, pending)
+    if shown is None or latest_preview(since_bill + turn) != shown:
         return BLOCKED
     if args.get("confirmation_id") != shown.get("confirmation_id"):
         return BLOCKED
     if confirm:
         return None
     kind = confirmation_kind(user_message)
-    if kind is None:
+    high, amount = shown.get("requires_amount_ack"), stated_amount(user_message)
+    if kind is None or (kind == "amount" and not high):
         return BLOCKED
-    if kind == "bare" and pending != shown.get("confirmation_id"):
+    if kind != "explicit" and pending != shown.get("confirmation_id"):
         return BLOCKED_BARE
-    if shown.get("requires_amount_ack") and stated_amount(user_message) != shown.get("total"):
+    if high and amount != shown.get("total"):
         return BLOCKED_AMOUNT
-    return None
+    return BLOCKED if amount not in (None, shown.get("total")) else None

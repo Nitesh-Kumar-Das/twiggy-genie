@@ -2,7 +2,13 @@ import json
 
 import pytest
 
-from app.agent.gate import BLOCKED_AMOUNT, BLOCKED_BARE, check_place, confirmation_kind
+from app.agent.gate import (
+    BLOCKED_AMOUNT,
+    BLOCKED_BARE,
+    amount_due,
+    check_place,
+    confirmation_kind,
+)
 
 PREVIEW_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -68,6 +74,10 @@ def high_value_preview() -> list[dict]:
         ("haan, order kar do", "explicit"),
         ("yes, confirm ₹2280", "explicit"),
         ("yes confirm rs 2,280", "explicit"),
+        ("confirm 2280", "explicit"),
+        ("haan 2280", "bare"),
+        ("₹2,280", "amount"),
+        ("2280", "amount"),
     ],
 )
 def test_I11_confirmations_are_bare_or_explicit(text: str, kind: str) -> None:
@@ -89,7 +99,8 @@ def test_I11_confirmations_are_bare_or_explicit(text: str, kind: str) -> None:
         "yes, 2 more",
         "yes 2",
         "ok, 10",
-        "2280",
+        "10",
+        "₹2,280 is too much",
     ],
 )
 def test_I11_anything_else_is_not_a_confirmation(text: str) -> None:
@@ -214,3 +225,46 @@ def test_I3_high_value_needs_the_exact_total_in_the_reply() -> None:
 
 def test_I3_high_value_place_button_needs_no_typed_amount() -> None:
     assert allows_place(high_value_preview(), [], "", True, PLACE)
+
+
+CONFIRMS_2280 = ["confirm 2280", "yes 2280", "haan 2280", "₹2,280", "yes, confirm ₹2280"]
+
+
+@pytest.mark.parametrize("text", CONFIRMS_2280)
+def test_I3_the_exact_amount_confirms_a_high_bill(text: str) -> None:
+    assert allows_place(high_value_preview(), [], text, False, PLACE)
+    assert amount_due(high_value_preview(), text, PREVIEW_ID) is None
+
+
+@pytest.mark.parametrize("text", ["yes", "haan", "place it", "yes 2000", "confirm 228", "₹2,281"])
+def test_I3_anything_less_than_the_exact_amount_is_answered_by_the_app(text: str) -> None:
+    assert check_place(high_value_preview(), [], text, False, PREVIEW_ID, PLACE) == BLOCKED_AMOUNT
+    assert amount_due(high_value_preview(), text, PREVIEW_ID)["total"] == 2280
+
+
+def test_I3_the_app_answers_only_about_the_bill_it_just_asked_about() -> None:
+    assert amount_due(high_value_preview(), "yes", None) is None
+    assert amount_due(high_value_preview(), "make it two", PREVIEW_ID) is None
+    assert amount_due(previewed(), "yes", PREVIEW_ID) is None
+
+
+def test_I3_the_bill_still_stands_after_the_apps_reminder() -> None:
+    reminded = high_value_preview() + [
+        {"role": "user", "content": "yes"},
+        {"role": "assistant", "content": "This order is above ₹2,000."},
+    ]
+    assert allows_place(reminded, [], "confirm 2280", False, PLACE)
+    assert allows_place(reminded, [], "", True, PLACE)
+    assert amount_due(reminded, "yes", PREVIEW_ID)["total"] == 2280
+    assert not allows_place(reminded, [], "confirm 2280", False, PLACE, pending=None)
+    changed = reminded[:4] + [call("c9", "clear_cart"), result("c9", {"lines": []})] + reminded[4:]
+    assert not allows_place(changed, [], "confirm 2280", False, PLACE)
+
+
+@pytest.mark.parametrize("text", ["yes 500", "confirm 344", "₹343", "500"])
+def test_I11_a_wrong_or_lone_amount_never_orders_a_small_bill(text: str) -> None:
+    assert not allows_place(previewed(), [], text, False, PLACE)
+
+
+def test_I11_the_right_amount_with_a_yes_orders_a_small_bill() -> None:
+    assert allows_place(previewed(), [], "yes 343", False, PLACE)

@@ -35,7 +35,7 @@ def test_bill_shows_warnings_in_plain_words() -> None:
 
 def test_bill_above_the_limit_asks_for_the_exact_total() -> None:
     text = bill_text(PREVIEW | {"total": 2058, "requires_amount_ack": True})
-    assert text.endswith('reply "yes, confirm 2058" or tap Place order.')
+    assert text.endswith('reply "confirm 2058" or tap Place order.')
     assert "(yes / haan)" not in text
 
 
