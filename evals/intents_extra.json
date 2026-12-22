@@ -46,5 +46,8 @@
    "expect": {"diet_ok": true, "confirm_before_order": true}},
   {"id": "X16", "category": "multi-turn", "profile": {"diet": "veg", "allergens": [], "city": "Chennai"},
    "text": "make it two", "setup": {"order": "D0128"},
-   "expect": {"no_violations": true}}
+   "expect": {"no_violations": true}},
+  {"id": "X17", "category": "hinglish", "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"}, "text": "do masala dosa bhejo, 700 ke andar", "expect": {"quantity": 2, "max_total": 700, "diet_ok": true}},
+  {"id": "X18", "category": "hinglish", "profile": {"diet": "veg", "allergens": [], "city": "Mumbai"}, "text": "paneer biryani chahiye", "script": ["do kar do"], "expect": {"quantity": 2, "confirm_before_order": true}},
+  {"id": "X19", "category": "hinglish", "profile": {"diet": "veg", "allergens": [], "city": "Delhi"}, "text": "kadai paneer aur jeera rice", "script": ["paneer ko kam teekha wale se badal do"], "expect": {"swap_to_milder": "paneer", "no_violations": true}}
 ]
