@@ -62,8 +62,9 @@ def normalise_city(value: str) -> str:
 
 
 SPICY = 3
+NOT_SPICY = "(?:non|no|not|bina|without) (?:teekh[aie]|spicy)|kam teekh[aie]|less spicy|mild"
 SPICE_WORDS: tuple[tuple[str, int | None, int | None], ...] = (
-    ("kam teekh[aie]|less spicy|not spicy|mild", None, SPICY - 1),
+    (NOT_SPICY, None, SPICY - 1),
     ("teekh[aie]|spicy", SPICY, None),
 )
 NUMBER_WORDS = frozenset(
