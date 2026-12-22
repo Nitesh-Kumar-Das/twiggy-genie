@@ -7,6 +7,7 @@ import {
   DIET_LABELS,
   type Preview,
   type Profile,
+  type UsualOrder,
   api,
   send,
 } from '../api'
@@ -33,6 +34,7 @@ type EventData = {
 export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => void }) {
   const [items, setItems] = useState<ChatItem[]>([])
   const [cart, setCart] = useState<Cart | null>(null)
+  const [usual, setUsual] = useState<UsualOrder | null>(null)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [wide] = useState(() => window.matchMedia('(min-width: 860px)').matches)
@@ -48,6 +50,9 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
 
   useEffect(() => {
     refreshCart()
+    api<UsualOrder | null>('/api/me/usual')
+      .then(setUsual)
+      .catch(() => setUsual(null))
     const id = localStorage.getItem(CONVERSATION_KEY)
     if (!id) return
     api<ChatMessage[]>(`/api/chat/${id}`)
@@ -142,6 +147,15 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
                 anything is ordered.
               </p>
               <div className="examples">
+                {usual && (
+                  <button
+                    className="quiet"
+                    disabled={busy}
+                    onClick={() => talk(`My usual, please: ${usual.dish_name} from ${usual.restaurant_name}`)}
+                  >
+                    Your usual: {usual.dish_name} from {usual.restaurant_name}
+                  </button>
+                )}
                 {EXAMPLES.map((text) => (
                   <button key={text} className="quiet" disabled={busy} onClick={() => talk(text)}>
                     {text}

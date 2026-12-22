@@ -73,6 +73,8 @@ export type OrderView = {
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string }
 
+export type UsualOrder = { restaurant_name: string; dish_name: string }
+
 type ErrorBody = {
   error?: { message?: string; hint?: string }
   detail?: string | { loc: (string | number)[]; msg: string }[]
