@@ -122,3 +122,25 @@ async def test_I11_cart_change_outside_the_chat_unbinds_the_runtime_question(
 
     assert not named(events, "order") and await order_count(client, headers) == 0
     assert BLOCKED_BARE in llm.seen[1][-1]["content"]
+
+
+def tokens(events) -> str:
+    return "".join(t["text"] for t in named(events, "token"))
+
+
+async def test_I11_blocked_bare_yes_ends_with_how_to_order(client, script) -> None:
+    headers, conversation_id, _ = await bill(client, script, "Total ₹343. Shall I place it?")
+    script([place(), say("It isn't placed yet.")])
+
+    events = await chat(client, headers, conversation_id=conversation_id, message="yes")
+
+    assert tokens(events).endswith(HOW_TO_ORDER) and not named(events, "order")
+
+
+async def test_I11_no_order_hint_once_the_cart_is_cleared(client, script) -> None:
+    headers, conversation_id, _ = await bill(client, script, "Total ₹343. Want a drink too?")
+    script([place(), use(("clear_cart", {})), say("Cleared your cart.")])
+
+    events = await chat(client, headers, conversation_id=conversation_id, message="yes")
+
+    assert HOW_TO_ORDER not in tokens(events)

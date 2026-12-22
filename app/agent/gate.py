@@ -12,9 +12,11 @@ BLOCKED_AMOUNT = (
     "for example 'yes, confirm ₹<total>'."
 )
 BLOCKED_BARE = (
-    "GATE: the user's yes answers your last question, not the bill, so no order was placed. "
-    "Act on it as the answer to that question, and preview again if the cart changes. "
-    "Do not call place_order this turn."
+    "GATE: no order was placed. The user's yes answers your last question, not the bill, "
+    "because the app did not ask them to confirm it. Act on the yes as the answer to that "
+    "question, and preview again if the cart changes. If your question was whether to place "
+    "the order, say it is not placed yet; the app shows the user how to place it. "
+    "Do not call place_order again this turn."
 )
 AMOUNT = r"([, ]+(confirm(ed)? *)?(₹|rs\.? *|inr *)?(?P<amount>\d[\d,]{2,}))?[.! ]*$"
 BARE = r"(yes|y|yeah|yep|yup|ok|okay|sure|go ahead|do it|haan|ha|haa|theek hai|kar do)"
@@ -80,6 +82,10 @@ def latest_preview(messages: list[Message]) -> dict[str, Any] | None:
 def _last_turn(history: list[Message]) -> list[Message]:
     starts = [index for index, message in enumerate(history) if message.get("role") == "user"]
     return history[starts[-1] :] if starts else []
+
+
+def standing_preview(history: list[Message], turn: list[Message]) -> dict[str, Any] | None:
+    return latest_preview(_last_turn(history) + turn)
 
 
 def check_place(

@@ -50,6 +50,7 @@ class Turn:
     usual: str
     pending: str | None
     asked: str | None = None
+    bare_blocked: bool = False
 
 
 def _tool_message(call_id: str, text: str) -> Message:
@@ -85,6 +86,7 @@ async def _run_tool(
         blocked = gate.check_place(
             turn.history, messages, turn.user_message, turn.confirm, turn.pending, args
         )
+        turn.bare_blocked = turn.bare_blocked or blocked == gate.BLOCKED_BARE
     if blocked:
         ok, text = False, _error_text("GATE", blocked)
     elif isinstance(args, dict):
@@ -137,10 +139,12 @@ async def _run_batch(
 
 def _ask_to_place(turn: Turn, messages: list[Message]) -> Event | None:
     preview = gate.latest_preview(messages)
-    if preview is None:
-        return None
     said = messages[-1].get("content") or ""
-    if "?" in said:
+    if preview is None:
+        if not (turn.bare_blocked and gate.standing_preview(turn.history, messages)):
+            return None
+        text = HOW_TO_ORDER
+    elif "?" in said:
         text = HOW_TO_ORDER
     else:
         template = ASK_ABOVE_LIMIT if preview.get("requires_amount_ack") else ASK
