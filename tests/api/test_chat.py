@@ -173,3 +173,48 @@ async def test_chat_tool_error_reaches_the_model_as_json(client, script) -> None
     assert named(events, "tool_result")[0]["ok"] is False
     assert not named(events, "cart")
     assert '"ALLERGEN_VIOLATION"' in llm.seen[1][-1]["content"]
+
+
+async def test_I11_runtime_previews_a_cart_change_the_model_left_unpreviewed(
+    client, script
+) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    llm = script([use(("add_to_cart", {"dish_id": "D0001"})), say("Added. Proceed?")])
+
+    events = await chat(client, headers, message="one masala dosa")
+
+    assert [call["name"] for call in named(events, "tool_call")] == [
+        "add_to_cart",
+        "preview_order",
+    ]
+    assert named(events, "preview")[0]["total"] == 343
+    assert "confirmation_id" in llm.seen[1][-1]["content"]
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+    script(
+        [lambda m: ("", [("place_order", {"confirmation_id": last_preview_id(m)})]), say("Placed!")]
+    )
+    events = await chat(client, headers, conversation_id=conversation_id, confirm=True)
+    assert named(events, "order")[0]["status"] == "PLACED"
+
+
+async def test_runtime_preview_skips_batches_already_previewed_or_left_empty(
+    client, script
+) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script([use(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {})), say("Place it?")])
+    events = await chat(client, headers, message="one masala dosa")
+    assert len(named(events, "preview")) == 1
+
+    script([use(("clear_cart", {})), say("Cleared.")])
+    events = await chat(client, headers, message="clear my cart")
+    assert named(events, "preview") == []
+
+
+async def test_runtime_preview_skips_a_failed_cart_change(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script([use(("add_to_cart", {"dish_id": "D9999"})), say("That dish doesn't exist.")])
+
+    events = await chat(client, headers, message="add D9999")
+
+    assert [call["name"] for call in named(events, "tool_call")] == ["add_to_cart"]
+    assert named(events, "preview") == []

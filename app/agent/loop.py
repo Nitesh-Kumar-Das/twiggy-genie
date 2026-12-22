@@ -1,6 +1,7 @@
 import json
 import logging
 import time
+import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -83,6 +84,26 @@ async def _run_tool(
     messages.append(_tool_message(call_id, text))
 
 
+def _needs_preview(batch: list[Event]) -> bool:
+    needed = has_lines = False
+    for name, data in batch:
+        if name == "cart":
+            has_lines = bool(data.get("lines"))
+        elif name == "tool_result" and data["name"] == "preview_order":
+            needed = False
+        elif name == "tool_result" and data["ok"] and data["name"] in gate.CART_MUTATIONS:
+            needed = True
+    return needed and has_lines
+
+
+def _preview_call() -> dict[str, Any]:
+    return {
+        "id": f"call_{uuid.uuid4().hex[:16]}",
+        "type": "function",
+        "function": {"name": "preview_order", "arguments": "{}"},
+    }
+
+
 def _ms(started: float) -> int:
     return round((time.monotonic() - started) * 1000)
 
@@ -120,7 +141,16 @@ async def run_turn(
         if not reply.tool_calls:
             answered = True
             break
+        batch: list[Event] = []
         for call in reply.tool_calls:
+            tool_calls += 1
+            async for event in _run_tool(mcp, turn, messages, call):
+                batch.append(event)
+                yield event
+        if _needs_preview(batch):
+            log.info("cart changed without a preview: the runtime calls preview_order")
+            call = _preview_call()
+            reply.tool_calls.append(call)
             tool_calls += 1
             async for event in _run_tool(mcp, turn, messages, call):
                 yield event
