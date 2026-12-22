@@ -81,7 +81,8 @@ async def test_intent_spicy_veg_no_peanut_under_300_in_30_min(client) -> None:
 
 async def test_sorted_by_rating_without_eta_filter(client) -> None:
     headers = await eval_headers(client, diet="nonveg", city="Mumbai")
-    ratings = [r["rating"] for r in (await search(client, headers, limit=20))["results"]]
+    found = await search(client, headers, cuisine="North Indian", limit=20)
+    ratings = [r["rating"] for r in found["results"]]
     assert ratings == sorted(ratings, reverse=True)
     assert len((await search(client, headers, limit=2))["results"]) == 2
 
@@ -156,3 +157,18 @@ async def test_restaurant_name_query_returns_that_restaurant(client) -> None:
     headers = await eval_headers(client, diet="nonveg", city="Bengaluru")
     body = await search(client, headers, query="dosa junction 7")
     assert [r["restaurant_id"] for r in body["results"]] == ["R007"]
+
+
+async def test_B2_open_search_at_breakfast_ranks_breakfast_cuisines_higher(
+    client, monkeypatch
+) -> None:
+    monkeypatch.setattr(clock, "now", lambda: datetime(2026, 12, 22, 9, 0, tzinfo=IST))
+    headers = await eval_headers(client, diet="nonveg", city="Mumbai")
+    results = (await search(client, headers, limit=20))["results"]
+    bonus = {"South Indian": 0.3, "Healthy": 0.3}
+    ranked = [round(r["rating"] + bonus.get(r["cuisine"], 0), 2) for r in results]
+    assert ranked == sorted(ranked, reverse=True)
+    ratings = [r["rating"] for r in results]
+    assert ratings != sorted(ratings, reverse=True)
+    named = (await search(client, headers, cuisine="Chinese", limit=20))["results"]
+    assert [r["rating"] for r in named] == sorted((r["rating"] for r in named), reverse=True)

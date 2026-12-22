@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.core.hours import IST, open_now, parse_hours
+from app.core.hours import IST, meal_slot, open_now, parse_hours
 
 
 def ist(hhmm: str) -> datetime:
@@ -41,3 +41,23 @@ def test_parse_hours() -> None:
     start, end = parse_hours("18:00-02:00")
     assert (start.hour, end.hour) == (18, 2)
     assert IST.utcoffset(None) == timedelta(hours=5, minutes=30)
+
+
+@pytest.mark.parametrize(
+    ("hour", "minute", "slot"),
+    [
+        (0, 30, "late night"),
+        (4, 59, "late night"),
+        (5, 0, "breakfast"),
+        (10, 59, "breakfast"),
+        (11, 0, "lunch"),
+        (16, 0, "snacks"),
+        (19, 0, "dinner"),
+        (22, 59, "dinner"),
+        (23, 0, "late night"),
+    ],
+)
+def test_B2_meal_slot_boundaries_in_ist(hour, minute, slot) -> None:
+    at = datetime(2026, 12, 22, hour, minute, tzinfo=IST)
+    assert meal_slot(at) == slot
+    assert meal_slot(at.astimezone(UTC)) == slot

@@ -4,7 +4,7 @@ from datetime import datetime
 from app import clock, db
 from app.config import settings
 from app.core.eta import haversine_km, travel_minutes
-from app.core.hours import open_now
+from app.core.hours import meal_slot, open_now
 from app.core.ranking import (
     Match,
     did_you_mean,
@@ -100,7 +100,8 @@ async def search(user: Profile, q: SearchQuery) -> SearchOut:
         wanted_all += wanted
         if allowed:
             matches.append(Match(r, min(d.prep_minutes for d in allowed) + travel, allowed))
-    ranked = sort_matches(matches, by_eta=q.max_eta_minutes is not None)[: q.limit]
+    meal = meal_slot(now) if q.query is None and q.cuisine is None else None
+    ranked = sort_matches(matches, by_eta=q.max_eta_minutes is not None, meal=meal)[: q.limit]
     results = [
         RestaurantResult(
             **_info(m.restaurant, user, now, m.eta_minutes).model_dump(),

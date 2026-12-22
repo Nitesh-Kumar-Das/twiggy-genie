@@ -16,3 +16,15 @@ def open_now(hours: str, now: datetime) -> bool:
     if start <= end:
         return start <= t < end
     return t >= start or t < end
+
+
+MEAL_SLOTS = ((5, "breakfast"), (11, "lunch"), (16, "snacks"), (19, "dinner"), (23, "late night"))
+
+
+def meal_slot(now: datetime) -> str:
+    hour = now.astimezone(IST).hour
+    slot = "late night"
+    for start, name in MEAL_SLOTS:
+        if hour >= start:
+            slot = name
+    return slot

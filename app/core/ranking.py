@@ -32,11 +32,25 @@ def hidden_matches(
     ]
 
 
-def sort_matches(matches: Iterable[Match], by_eta: bool) -> list[Match]:
+MEAL_CUISINES: dict[str, frozenset[str]] = {
+    "breakfast": frozenset({"South Indian", "Healthy"}),
+    "lunch": frozenset({"North Indian", "Biryani", "South Indian"}),
+    "snacks": frozenset({"Street Food", "Desserts"}),
+    "dinner": frozenset({"North Indian", "Biryani", "Chinese", "Seafood"}),
+    "late night": frozenset({"Biryani", "Street Food", "Desserts"}),
+}
+MEAL_BONUS = 0.3
+
+
+def sort_matches(matches: Iterable[Match], by_eta: bool, meal: str | None = None) -> list[Match]:
+    boosted = MEAL_CUISINES.get(meal or "", frozenset())
+
     def key(m: Match) -> tuple[float, float, str]:
+        bonus = MEAL_BONUS if m.restaurant.cuisine in boosted else 0
+        rating = round(m.restaurant.rating + bonus, 2)
         if by_eta:
-            return (m.eta_minutes, -m.restaurant.rating, m.restaurant.id)
-        return (-m.restaurant.rating, m.eta_minutes, m.restaurant.id)
+            return (m.eta_minutes, -rating, m.restaurant.id)
+        return (-rating, m.eta_minutes, m.restaurant.id)
 
     return sorted(matches, key=key)
 

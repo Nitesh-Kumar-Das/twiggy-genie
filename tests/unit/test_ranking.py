@@ -93,3 +93,19 @@ def test_request_filters_are_inclusive_limits() -> None:
         SearchQuery(min_spice=d.spice_level, max_spice=d.spice_level), r, d, 20, True
     )
     assert not matches_request(SearchQuery(veg_only=True), r, dishes()["D0091"], 20, True)
+
+
+def test_B2_meal_time_cuisines_get_a_small_rating_bonus() -> None:
+    a, b, c = restaurants()[:3]
+    dosa = a.model_copy(update={"cuisine": "South Indian", "rating": 4.3})
+    noodles = b.model_copy(update={"cuisine": "Chinese", "rating": 4.5})
+    best = c.model_copy(update={"cuisine": "Chinese", "rating": 4.7})
+    ms = [Match(noodles, 30, []), Match(dosa, 30, []), Match(best, 30, [])]
+    at_breakfast = sort_matches(ms, by_eta=False, meal="breakfast")
+    assert [m.restaurant for m in at_breakfast] == [best, dosa, noodles]
+    assert [m.restaurant for m in sort_matches(ms, by_eta=False)] == [best, noodles, dosa]
+    assert [m.restaurant for m in sort_matches(ms, by_eta=False, meal="snacks")] == [
+        best,
+        noodles,
+        dosa,
+    ]
