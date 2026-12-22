@@ -1,8 +1,8 @@
 import httpx
-from openai import APIConnectionError
+from openai import APIConnectionError, RateLimitError
 
 from app.agent.gate import BLOCKED
-from app.agent.loop import EMPTY_REPLY
+from app.agent.loop import EMPTY_REPLY, OVER_LIMIT
 from app.agent.prompt import NOTHING_TO_REFER_TO
 from app.api.chat import TURN_FAILED
 from app.config import settings
@@ -148,6 +148,21 @@ async def test_I11_gate_blocks_place_in_the_same_turn_as_preview(client, script)
     assert not blocked["ok"] and "GATE" in blocked["summary"]
     assert not named(events, "order")
     assert await order_rows(client, headers) == []
+
+
+async def test_llm_rate_limit_says_so_and_keeps_the_cart(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    response = httpx.Response(429, request=httpx.Request("POST", "https://llm.invalid"))
+
+    def limited(messages):
+        raise RateLimitError("quota", response=response, body=None)
+
+    script([use(("add_to_cart", {"dish_id": "D0001"})), limited])
+    events = await chat(client, headers, message="one masala dosa")
+
+    assert named(events, "error") == [{"message": OVER_LIMIT}]
+    cart = (await client.get("/api/cart", headers=headers)).json()
+    assert [(line["dish_id"], line["quantity"]) for line in cart["lines"]] == [("D0001", 1)]
 
 
 async def test_I11_order_is_kept_when_the_llm_fails_after_placing(client, script) -> None:

@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from openai import APIError, BadRequestError
+from openai import APIError, BadRequestError, RateLimitError
 
 from app import clock
 from app.agent import events, gate
@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 OUT_OF_STEPS = "Sorry, I couldn't finish that. Could you say it again more simply?"
 EMPTY_REPLY = "Sorry, I didn't get that. Could you rephrase?"
 UNAVAILABLE = "The assistant is unavailable right now. Try again in a minute."
+OVER_LIMIT = "Genie has reached its request limit for now. Your cart is saved. Try again later."
 BROKEN_CHAT = "This chat hit an error I can't recover from. Please start a new chat."
 ASK = "Place this order for ₹{total}?"
 ASK_ABOVE_LIMIT = (
@@ -51,6 +52,12 @@ class Turn:
     pending: str | None
     asked: str | None = None
     bare_blocked: bool = False
+
+
+def _failure_text(err: APIError) -> str:
+    if isinstance(err, BadRequestError):
+        return BROKEN_CHAT
+    return OVER_LIMIT if isinstance(err, RateLimitError) else UNAVAILABLE
 
 
 def _tool_message(call_id: str, text: str) -> Message:
@@ -200,7 +207,7 @@ async def run_turn(
                 yield "token", {"text": text}
         except APIError as err:
             log.error("LLM call failed: %s %s", type(err).__name__, err)
-            message = BROKEN_CHAT if isinstance(err, BadRequestError) else UNAVAILABLE
+            message = _failure_text(err)
             messages.append({"role": "assistant", "content": message})
             yield "error", {"message": message}
             return
