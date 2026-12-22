@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from openai import APIError
+from openai import APIError, BadRequestError
 
 from app import clock
 from app.agent import events, gate
@@ -18,6 +18,9 @@ from app.config import settings
 log = logging.getLogger(__name__)
 
 OUT_OF_STEPS = "Sorry, I couldn't finish that. Could you say it again more simply?"
+EMPTY_REPLY = "Sorry, I didn't get that. Could you rephrase?"
+UNAVAILABLE = "The assistant is unavailable right now. Try again in a minute."
+BROKEN_CHAT = "This chat hit an error I can't recover from. Please start a new chat."
 
 
 class ChatModel(Protocol):
@@ -48,8 +51,10 @@ def _error_text(code: str, message: str) -> str:
 
 
 async def _context(mcp: ToolRunner) -> Message:
-    _, profile = await mcp.call("get_profile", {})
-    _, cart = await mcp.call("view_cart", {})
+    profile_ok, profile = await mcp.call("get_profile", {})
+    cart_ok, cart = await mcp.call("view_cart", {})
+    if not (profile_ok and cart_ok):
+        log.warning("context tools failed: profile=%s cart=%s", profile[:200], cart[:200])
     return {"role": "system", "content": context_block(profile, cart, clock.now())}
 
 
@@ -62,13 +67,15 @@ async def _run_tool(
     except ValueError:
         args = None
     started = time.monotonic()
+    blocked = None
     if not isinstance(args, dict):
+        log.warning("bad tool arguments for %s: %s", name, call["function"]["arguments"][:200])
         ok, text = False, _error_text("BAD_ARGUMENTS", "Tool arguments must be a JSON object.")
-    elif name == "place_order" and not gate.allows_place(
-        turn.history, messages, turn.user_message, turn.confirm, args
-    ):
-        ok, text = False, _error_text("GATE", gate.BLOCKED)
-    else:
+    elif name == "place_order":
+        blocked = gate.check_place(turn.history, messages, turn.user_message, turn.confirm, args)
+    if blocked:
+        ok, text = False, _error_text("GATE", blocked)
+    elif isinstance(args, dict):
         ok, text = await mcp.call(name, args)
     yield events.tool_call(call_id, name, args if isinstance(args, dict) else {})
     for event in events.tool_results(call_id, name, ok, text, _ms(started)):
@@ -95,11 +102,17 @@ async def run_turn(
             async for text in llm.stream(system + turn.history + messages, tools, reply):
                 yield "token", {"text": text}
         except APIError as err:
-            log.warning("LLM call failed: %s %s", type(err).__name__, err)
-            yield "error", {"message": "The assistant is unavailable right now. Try again."}
+            log.error("LLM call failed: %s %s", type(err).__name__, err)
+            message = BROKEN_CHAT if isinstance(err, BadRequestError) else UNAVAILABLE
+            messages.append({"role": "assistant", "content": message})
+            yield "error", {"message": message}
             return
         prompt_tokens += reply.prompt_tokens
         completion_tokens += reply.completion_tokens
+        if not reply.tool_calls and not reply.text.strip():
+            log.warning("empty LLM reply, finish_reason=%s", reply.finish_reason)
+            reply.text = EMPTY_REPLY
+            yield "token", {"text": EMPTY_REPLY}
         assistant: Message = {"role": "assistant", "content": reply.text or None}
         if reply.tool_calls:
             assistant["tool_calls"] = reply.tool_calls
@@ -112,6 +125,7 @@ async def run_turn(
             async for event in _run_tool(mcp, turn, messages, call):
                 yield event
     if not answered:
+        log.warning("turn hit AGENT_MAX_STEPS=%s", settings.agent_max_steps)
         messages.append({"role": "assistant", "content": OUT_OF_STEPS})
         yield "token", {"text": OUT_OF_STEPS}
     usage = {
@@ -126,5 +140,6 @@ async def run_turn(
             "latency_ms": _ms(started),
             "tool_calls": tool_calls,
             "model": settings.llm_model,
+            "out_of_steps": not answered,
         },
     )

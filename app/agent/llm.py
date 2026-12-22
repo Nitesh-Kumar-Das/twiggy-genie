@@ -1,5 +1,7 @@
 import asyncio
+import logging
 import time
+import uuid
 from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -8,6 +10,8 @@ from typing import Any
 from openai import APIConnectionError, AsyncOpenAI, InternalServerError, RateLimitError
 
 from app.config import settings
+
+log = logging.getLogger(__name__)
 
 RETRY_DELAY_SECONDS = 1.0
 TIMEOUT_SECONDS = 60.0
@@ -21,6 +25,7 @@ class Reply:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    finish_reason: str | None = None
 
 
 def cost_usd(prompt_tokens: int, completion_tokens: int) -> float:
@@ -90,7 +95,8 @@ class LLM:
     async def _open(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Any:
         try:
             return await self._create(messages, tools)
-        except TRANSIENT:
+        except TRANSIENT as err:
+            log.info("retrying LLM call after %s", type(err).__name__)
             await asyncio.sleep(RETRY_DELAY_SECONDS)
         return await self._create(messages, tools)
 
@@ -100,14 +106,15 @@ class LLM:
         calls: dict[int | str, dict[str, Any]] = {}
         async for chunk in await self._open(messages, tools):
             if chunk.usage:
-                reply.prompt_tokens += chunk.usage.prompt_tokens
-                reply.completion_tokens += chunk.usage.completion_tokens
+                reply.prompt_tokens += chunk.usage.prompt_tokens or 0
+                reply.completion_tokens += chunk.usage.completion_tokens or 0
             for choice in chunk.choices:
+                reply.finish_reason = choice.finish_reason or reply.finish_reason
                 if choice.delta.content:
                     reply.text += choice.delta.content
                     yield choice.delta.content
                 for delta in choice.delta.tool_calls or []:
                     _add_tool_delta(calls, delta)
         reply.tool_calls = list(calls.values())
-        for number, call in enumerate(reply.tool_calls):
-            call["id"] = call["id"] or f"call_{number}"
+        for call in reply.tool_calls:
+            call["id"] = call["id"] or f"call_{uuid.uuid4().hex[:16]}"

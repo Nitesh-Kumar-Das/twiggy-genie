@@ -16,8 +16,9 @@ def tool_delta(index, call_id=None, name=None, arguments=None, extra=None) -> NS
     return NS(index=index, id=call_id, function=function, model_extra=extra or {})
 
 
-def chunk(content=None, tool_calls=None, usage=None) -> NS:
-    choices = [] if usage else [NS(delta=NS(content=content, tool_calls=tool_calls))]
+def chunk(content=None, tool_calls=None, usage=None, finish=None) -> NS:
+    delta = NS(content=content, tool_calls=tool_calls)
+    choices = [] if usage else [NS(delta=delta, finish_reason=finish)]
     return NS(choices=choices, usage=usage)
 
 
@@ -30,10 +31,12 @@ class FakeClient:
     def __init__(self, *outcomes) -> None:
         self.outcomes = list(outcomes)
         self.calls = 0
+        self.kwargs: dict = {}
         self.chat = NS(completions=NS(create=self.create))
 
     async def create(self, **kwargs):
         self.calls += 1
+        self.kwargs = kwargs
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -72,7 +75,11 @@ async def test_stream_joins_text_tool_call_pieces_and_usage() -> None:
             "type": "function",
             "function": {"name": "add_to_cart", "arguments": '{"dish_id": "D0001"}'},
         },
-        {"id": "call_1", "type": "function", "function": {"name": "view_cart", "arguments": "{}"}},
+        {
+            "id": reply.tool_calls[1]["id"],
+            "type": "function",
+            "function": {"name": "view_cart", "arguments": "{}"},
+        },
     ]
     assert (reply.prompt_tokens, reply.completion_tokens) == (120, 30)
 
@@ -154,3 +161,26 @@ def test_missing_key_does_not_break_client_creation(monkeypatch) -> None:
     monkeypatch.setattr(settings, "llm_api_key", "")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     assert LLM(model="m").client.api_key == llm_module.NO_KEY
+
+
+async def test_T11_request_caps_tokens_and_asks_for_usage() -> None:
+    client = FakeClient([chunk(content="ok", finish="stop")])
+    _, reply = await collect(client)
+    assert client.kwargs["max_tokens"] == settings.llm_max_tokens
+    assert client.kwargs["stream_options"] == {"include_usage": True}
+    assert client.kwargs["stream"] is True
+    assert reply.finish_reason == "stop"
+
+
+async def test_missing_ids_get_unique_fallbacks() -> None:
+    calls = [tool_delta(0, None, "view_cart", "{}"), tool_delta(1, None, "get_profile", "{}")]
+    _, first = await collect(FakeClient([chunk(tool_calls=calls)]))
+    _, second = await collect(FakeClient([chunk(tool_calls=calls)]))
+    ids = [c["id"] for c in first.tool_calls + second.tool_calls]
+    assert len(set(ids)) == 4 and all(i.startswith("call_") for i in ids)
+
+
+async def test_missing_usage_numbers_count_as_zero() -> None:
+    client = FakeClient([chunk(usage=NS(prompt_tokens=None, completion_tokens=None))])
+    _, reply = await collect(client)
+    assert (reply.prompt_tokens, reply.completion_tokens) == (0, 0)

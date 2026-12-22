@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.agent.gate import allows_place, is_confirmation
+from app.agent.gate import BLOCKED_AMOUNT, check_place, is_confirmation
 
 PREVIEW_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -29,6 +29,20 @@ def previewed() -> list[dict]:
 
 
 PLACE = {"confirmation_id": PREVIEW_ID}
+
+
+def allows_place(history, turn, user_message, confirm, args) -> bool:
+    return check_place(history, turn, user_message, confirm, args) is None
+
+
+def high_value_preview() -> list[dict]:
+    body = {"confirmation_id": PREVIEW_ID, "total": 2280, "requires_amount_ack": True}
+    return [
+        {"role": "user", "content": "10 biryanis"},
+        call("c1", "preview_order"),
+        result("c1", body),
+        {"role": "assistant", "content": "Total ₹2280. Please confirm the amount."},
+    ]
 
 
 @pytest.mark.parametrize(
@@ -150,3 +164,34 @@ def test_I11_newer_preview_wins() -> None:
     ]
     assert allows_place(history, [], "yes", False, {"confirmation_id": newer})
     assert not allows_place(history, [], "yes", False, PLACE)
+
+
+def test_I11_preview_from_an_older_turn_blocks() -> None:
+    history = previewed() + [
+        {"role": "user", "content": "is it spicy?"},
+        {"role": "assistant", "content": "Mild. Want a drink with it?"},
+    ]
+    assert not allows_place(history, [], "ok", False, PLACE)
+
+
+def test_I11_repeated_call_ids_still_see_the_cart_change() -> None:
+    history = previewed()[:-1] + [
+        call("c0", "update_cart_item", {"dish_id": "D0001", "quantity": 2}),
+        result("c0", {"total": 686}),
+        call("c0", "view_cart"),
+        result("c0", {"total": 686}),
+        {"role": "assistant", "content": "Updated. Shall I place it?"},
+    ]
+    assert not allows_place(history, [], "yes", False, PLACE)
+
+
+def test_I3_high_value_needs_the_exact_total_in_the_reply() -> None:
+    history = high_value_preview()
+    assert allows_place(history, [], "yes, confirm ₹2280", False, PLACE)
+    assert allows_place(history, [], "yes 2,280", False, PLACE)
+    assert check_place(history, [], "yes", False, PLACE) == BLOCKED_AMOUNT
+    assert not allows_place(history, [], "yes, confirm ₹100", False, PLACE)
+
+
+def test_I3_high_value_place_button_needs_no_typed_amount() -> None:
+    assert allows_place(high_value_preview(), [], "", True, PLACE)
