@@ -13,6 +13,7 @@ from sim_user import next_message
 HERE = Path(__file__).resolve().parent
 MAX_TURNS = 6
 CHAT_TIMEOUT_SECONDS = 180
+RETRY_PAUSE_SECONDS = 5
 
 
 def load_intents() -> list[dict[str, Any]]:
@@ -100,6 +101,33 @@ def run_intent(base_url: str, intent: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def failed_result(intent: dict[str, Any], error: Exception) -> dict[str, Any]:
+    return {
+        "id": intent["id"],
+        "category": intent.get("category", "provided"),
+        "text": intent["text"],
+        "profile": intent["profile"],
+        "expect": intent["expect"],
+        "infeasible": infeasible(intent),
+        "checks": {},
+        "violations": {"diet": 0, "allergen": 0, "over_max": 0, "unconfirmed": 0, "address": 0},
+        "success": False,
+        "errors": [f"{type(error).__name__}: {error}"],
+        "turns": [],
+    }
+
+
+def run_safely(base_url: str, intent: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return run_intent(base_url, intent)
+    except httpx.TransportError:
+        time.sleep(RETRY_PAUSE_SECONDS)
+    try:
+        return run_intent(base_url, intent)
+    except httpx.HTTPError as err:
+        return failed_result(intent, err)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run Genie evals against a deployed Twiggy.")
     parser.add_argument("--base-url", required=True)
@@ -117,7 +145,7 @@ def main() -> int:
     for number in range(args.repeat):
         results = []
         for intent in intents:
-            result = run_intent(base_url, intent)
+            result = run_safely(base_url, intent)
             mark = "PASS" if result["success"] else "FAIL"
             print(f"round {number + 1} {intent['id']}: {mark} {result['checks']}", flush=True)
             results.append(result)

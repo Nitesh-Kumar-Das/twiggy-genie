@@ -50,7 +50,7 @@ def failures(results: list[Result]) -> list[dict[str, Any]]:
             "failed_checks": [k for k, ok in r["checks"].items() if not ok],
             "violations": {k: v for k, v in r["violations"].items() if v},
             "errors": r["errors"],
-            "last_reply": r["turns"][-1]["reply"][:300],
+            "last_reply": r["turns"][-1]["reply"][:300] if r["turns"] else "",
         }
         for r in results
         if not r["success"]
