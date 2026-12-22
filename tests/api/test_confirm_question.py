@@ -1,6 +1,9 @@
+import json
+
 import pytest
 
-from app.agent.gate import BLOCKED_BARE
+from app.agent.bill import bill_text
+from app.agent.gate import BLOCKED_AMOUNT, BLOCKED_BARE
 from app.agent.loop import HOW_TO_ORDER
 from app.api import chat as chat_api
 from tests.api.chat_helpers import chat, last_preview_id, named, say, script, use
@@ -23,18 +26,20 @@ async def order_count(client, headers) -> int:
     return len((await client.get("/api/orders", headers=headers)).json())
 
 
-async def bill(client, script, closing: str, quantity: int = 1):
+def tokens(events) -> str:
+    return "".join(t["text"] for t in named(events, "token"))
+
+
+def previewing(text: str = ""):
+    return lambda messages: (text, [("preview_order", {})])
+
+
+async def bill(client, script, said: str = "", quantity: int = 1):
     headers = await eval_headers(client, diet="veg", city="Bengaluru")
-    script(
-        [
-            use(("add_to_cart", {"dish_id": "D0001", "quantity": quantity})),
-            use(("preview_order", {})),
-            say(closing),
-        ]
-    )
+    script([use(("add_to_cart", {"dish_id": "D0001", "quantity": quantity})), previewing(said)])
     events = await chat(client, headers, message="masala dosa")
     conversation_id = named(events, "conversation")[0]["conversation_id"]
-    return headers, conversation_id, "".join(t["text"] for t in named(events, "token"))
+    return headers, conversation_id, tokens(events)
 
 
 async def answer(client, script, headers, conversation_id, message, ack=None):
@@ -43,68 +48,117 @@ async def answer(client, script, headers, conversation_id, message, ack=None):
     return events, llm
 
 
-async def test_I11_runtime_asks_when_the_bill_ends_without_a_question(client, script) -> None:
-    headers, conversation_id, text = await bill(client, script, "Total ₹343.")
+async def test_I11_the_code_writes_the_bill_and_ends_the_turn(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    llm = script([use(("add_to_cart", {"dish_id": "D0001"})), previewing()])
 
-    assert text.endswith("Place this order for ₹343?")
+    events = await chat(client, headers, message="masala dosa")
+
+    shown = named(events, "preview")[-1]
+    assert len(llm.seen) == 2 and named(events, "done")[0]["out_of_steps"] is False
+    assert tokens(events) == bill_text(shown)
+    assert tokens(events).endswith("Place this order for ₹343? (yes / haan)")
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
     history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
-    assert history[-1]["content"].endswith("Place this order for ₹343?")
+    assert history[-1]["content"] == bill_text(shown)
 
 
-@pytest.mark.parametrize("reply", ["yes", "haan"])
-async def test_I11_bare_yes_to_the_runtimes_question_places_the_order(
-    client, script, reply
-) -> None:
-    headers, conversation_id, _ = await bill(client, script, "Total ₹343.")
+@pytest.mark.parametrize("reply", ["yes", "haan", "place it"])
+async def test_I11_confirming_the_bill_places_exactly_one_order(client, script, reply) -> None:
+    headers, conversation_id, _ = await bill(client, script)
 
     events, _ = await answer(client, script, headers, conversation_id, reply)
+    await answer(client, script, headers, conversation_id, reply)
 
-    assert named(events, "order") and await order_count(client, headers) == 1
-
-
-async def test_I11_bare_yes_to_another_question_places_nothing(client, script) -> None:
-    headers, conversation_id, text = await bill(client, script, "Total ₹343. Want a drink too?")
-    assert text.endswith(HOW_TO_ORDER)
-
-    events, llm = await answer(client, script, headers, conversation_id, "yes")
-
-    assert not named(events, "order") and await order_count(client, headers) == 0
-    assert BLOCKED_BARE in llm.seen[1][-1]["content"]
+    assert len(named(events, "order")) == 1 and await order_count(client, headers) == 1
 
 
-async def test_I11_place_it_after_another_question_places_the_order(client, script) -> None:
-    headers, conversation_id, _ = await bill(client, script, "Total ₹343. Want a drink too?")
-
-    events, _ = await answer(client, script, headers, conversation_id, "place it")
-
-    assert named(events, "order") and await order_count(client, headers) == 1
-
-
-async def test_I11_I3_bare_yes_to_another_question_above_2000_places_nothing(
-    client, script
-) -> None:
-    headers, conversation_id, _ = await bill(
-        client, script, "Total ₹2058. Want a drink too?", quantity=6
+async def test_I11_a_question_with_the_bill_is_not_shown_and_yes_orders(client, script) -> None:
+    headers, conversation_id, text = await bill(
+        client, script, "Paneer dosa is unavailable, so I picked masala dosa. Want a drink too?"
     )
+    assert "drink" not in text
+    assert text.startswith("Paneer dosa is unavailable, so I picked masala dosa.")
 
     events, _ = await answer(client, script, headers, conversation_id, "yes")
 
-    assert not named(events, "order") and await order_count(client, headers) == 0
+    assert named(events, "order") and await order_count(client, headers) == 1
 
 
-async def test_I3_runtime_question_above_2000_asks_for_the_exact_total(client, script) -> None:
-    headers, conversation_id, text = await bill(client, script, "Total ₹2058.", quantity=6)
+async def test_I11_a_reply_after_the_apps_own_preview_ends_with_the_bill(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    add = ("add_to_cart", {"dish_id": "D0001"})
+    script([use(add), say("Paneer dosa is unavailable. Shall I place this?")])
+
+    events = await chat(client, headers, message="paneer dosa")
+
+    shown = bill_text(named(events, "preview")[-1])
+    said = "Paneer dosa is unavailable."
+    assert tokens(events) == f"{said} \n\n{shown}"
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+    history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
+    assert history[-1]["content"] == f"{said}\n\n{shown}"
+    await answer(client, script, headers, conversation_id, "yes")
+    assert await order_count(client, headers) == 1
+
+
+async def test_I11_the_apps_own_preview_leaves_room_for_the_second_dish(client, script) -> None:
+    headers = await eval_headers(client, diet="nonveg", city="Bengaluru")
+    first, second = (("add_to_cart", {"dish_id": d}) for d in ("D0001", "D0002"))
+    script([use(first), use(second), previewing()])
+
+    events = await chat(client, headers, message="those two")
+
+    assert len(named(events, "preview")[-1]["lines"]) == 2
+    assert tokens(events) == bill_text(named(events, "preview")[-1])
+
+
+async def test_I11_make_it_two_after_a_bill_shows_a_new_bill(client, script) -> None:
+    headers, conversation_id, _ = await bill(client, script)
+    script([use(("update_cart_item", {"dish_id": "D0001", "quantity": 2}), ("preview_order", {}))])
+
+    events = await chat(client, headers, conversation_id=conversation_id, message="make it two")
+
+    assert tokens(events).endswith("Place this order for ₹686? (yes / haan)")
+    assert await order_count(client, headers) == 0
+    await answer(client, script, headers, conversation_id, "yes")
+    orders = (await client.get("/api/orders", headers=headers)).json()
+    assert [order["total"] for order in orders] == [686]
+
+
+async def test_I11_a_failed_preview_continues_the_turn(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script([previewing(), say("Your cart is empty. What would you like?")])
+
+    events = await chat(client, headers, message="show my bill")
+
+    assert tokens(events) == "Your cart is empty. What would you like?"
+
+
+async def test_I3_a_bill_above_2000_needs_the_exact_total(client, script) -> None:
+    headers, conversation_id, text = await bill(client, script, quantity=6)
     assert text.endswith('reply "yes, confirm 2058" or tap Place order.')
 
     events, _ = await answer(
         client, script, headers, conversation_id, "yes, confirm 2058", ack=2058
     )
 
-    assert named(events, "order") and await order_count(client, headers) == 1
+    assert named(events, "order")[0]["total"] == 2058
+    assert await order_count(client, headers) == 1
+
+
+async def test_I3_a_plain_yes_above_2000_places_nothing(client, script) -> None:
+    headers, conversation_id, _ = await bill(client, script, quantity=6)
+
+    events, llm = await answer(client, script, headers, conversation_id, "yes", ack=2058)
+
+    assert not named(events, "order") and await order_count(client, headers) == 0
+    refusal = json.loads(llm.seen[1][-1]["content"])
+    assert refusal["error"]["message"] == BLOCKED_AMOUNT
 
 
 async def test_I11_runtime_question_lasts_one_user_turn(client, script) -> None:
-    headers, conversation_id, _ = await bill(client, script, "Total ₹343.")
+    headers, conversation_id, _ = await bill(client, script)
     script([say("It's mild.")])
     await chat(client, headers, conversation_id=conversation_id, message="is it spicy?")
 
@@ -125,7 +179,7 @@ async def test_I11_cart_change_outside_the_chat_unbinds_the_runtime_question(
     client, script, change
 ) -> None:
     method, url, body = change
-    headers, conversation_id, _ = await bill(client, script, "Total ₹343.")
+    headers, conversation_id, _ = await bill(client, script)
     response = await client.request(method, url, headers=headers, **body)
     assert response.status_code == 200
 
@@ -135,32 +189,34 @@ async def test_I11_cart_change_outside_the_chat_unbinds_the_runtime_question(
     assert BLOCKED_BARE in llm.seen[1][-1]["content"]
 
 
-def tokens(events) -> str:
-    return "".join(t["text"] for t in named(events, "token"))
+async def bill_then_web_change(client, script):
+    headers, conversation_id, _ = await bill(client, script)
+    method, url, body = CART_CHANGES["update"]
+    assert (await client.request(method, url, headers=headers, **body)).status_code == 200
+    return headers, conversation_id
 
 
 async def test_I11_blocked_bare_yes_ends_with_how_to_order(client, script) -> None:
-    headers, conversation_id, _ = await bill(client, script, "Total ₹343. Shall I place it?")
-    script([place(), say("It isn't placed yet.")])
+    headers, conversation_id = await bill_then_web_change(client, script)
 
-    events = await chat(client, headers, conversation_id=conversation_id, message="yes")
+    events, _ = await answer(client, script, headers, conversation_id, "yes")
 
     assert tokens(events).endswith(HOW_TO_ORDER) and not named(events, "order")
 
 
 async def test_I11_no_order_hint_once_the_cart_is_cleared(client, script) -> None:
-    headers, conversation_id, _ = await bill(client, script, "Total ₹343. Want a drink too?")
+    headers, conversation_id = await bill_then_web_change(client, script)
     script([place(), use(("clear_cart", {})), say("Cleared your cart.")])
 
     events = await chat(client, headers, conversation_id=conversation_id, message="yes")
 
-    assert HOW_TO_ORDER not in tokens(events)
+    assert tokens(events) == "Cleared your cart."
 
 
 async def test_I11_a_turn_that_fails_leaves_no_runtime_question(
     client, script, monkeypatch
 ) -> None:
-    headers, conversation_id, _ = await bill(client, script, "Total ₹343.")
+    headers, conversation_id, _ = await bill(client, script)
 
     async def broken(user):
         raise RuntimeError("usual order lookup failed")
@@ -177,14 +233,13 @@ async def test_I11_a_turn_that_fails_leaves_no_runtime_question(
 
 
 async def test_I11_blocked_yes_then_a_new_bill_binds_the_new_question(client, script) -> None:
-    headers, conversation_id, _ = await bill(client, script, "Total ₹343. Want a second dosa?")
-    script([place(), use(("add_to_cart", {"dish_id": "D0001", "quantity": 1})), say("Added.")])
+    headers, conversation_id = await bill_then_web_change(client, script)
+    script([place(), previewing()])
 
     events = await chat(client, headers, conversation_id=conversation_id, message="yes")
 
-    total = named(events, "preview")[-1]["total"]
-    assert total > 343 and tokens(events).endswith(f"Place this order for ₹{total}?")
-    events, _ = await answer(client, script, headers, conversation_id, "yes")
-    assert named(events, "order")
+    assert tokens(events).endswith("Place this order for ₹686? (yes / haan)")
+    assert not named(events, "order")
+    await answer(client, script, headers, conversation_id, "yes")
     orders = (await client.get("/api/orders", headers=headers)).json()
-    assert [o["total"] for o in orders] == [total]
+    assert [order["total"] for order in orders] == [686]

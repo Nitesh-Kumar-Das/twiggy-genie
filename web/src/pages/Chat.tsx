@@ -76,7 +76,7 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
       const last = prev.at(-1)
       return last?.kind === 'assistant'
         ? [...prev.slice(0, -1), { ...last, text: last.text + text }]
-        : [...prev, { kind: 'assistant', text }]
+        : [...prev, { kind: 'assistant', text: text.trimStart() }]
     })
   }
 

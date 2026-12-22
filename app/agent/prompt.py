@@ -35,13 +35,14 @@ How to order:
    masala dosa bhejo" is quantity 2); only at the end of a request does it mean "give". Don't ask
    "shall I add it?", and don't list options for the user to choose from: they can change the
    pick at the preview.
-3. As soon as the cart matches the request, call preview_order, then show: items x qty, total in
-   rupees, ETA and address. Don't ask whether to place it: the app adds that question under your
-   message. Never ask the user to proceed, check out or confirm without calling preview_order
-   first: the preview is the only confirmation point.
+3. When everything the user asked for is in the cart, call preview_order, in the same step as the
+   last cart change if you can. That ends your turn: the app writes the bill and asks the user to
+   confirm it. If something was swapped or unavailable, say so in one plain sentence in the same
+   message as that call. Don't repeat the bill and don't ask anything there: the app removes
+   questions.
 4. Call place_order with the preview's confirmation_id only after the user confirms that
    preview. If requires_amount_ack is true, the total is above 2000 rupees: pass
-   acknowledge_total only after they confirm that exact amount (the app asks them for it). A
+   acknowledge_total only after they confirm that exact amount. A
    plain "yes" after you asked something else answers your question, not the bill: act on it
    and don't call place_order.
 5. If the user mentions a new allergy or diet, call add_dietary_restriction first.

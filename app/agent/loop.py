@@ -10,6 +10,7 @@ from openai import APIError, BadRequestError, RateLimitError
 
 from app import clock
 from app.agent import events, gate
+from app.agent.bill import Speech, bill_text
 from app.agent.events import Event
 from app.agent.gate import Message
 from app.agent.llm import Reply, cost_usd
@@ -23,11 +24,6 @@ EMPTY_REPLY = "Sorry, I didn't get that. Could you rephrase?"
 UNAVAILABLE = "The assistant is unavailable right now. Try again in a minute."
 OVER_LIMIT = "Genie has reached its request limit for now. Your cart is saved. Try again later."
 BROKEN_CHAT = "This chat hit an error I can't recover from. Please start a new chat."
-ASK = "Place this order for ₹{total}?"
-ASK_ABOVE_LIMIT = (
-    'Place this order for ₹{total}? It is above ₹2,000, so reply "yes, confirm {total}" '
-    "or tap Place order."
-)
 HOW_TO_ORDER = 'To order, say "place it" or tap Place order.'
 
 
@@ -157,20 +153,50 @@ async def _run_batch(
             yield event
 
 
-def _ask_to_place(turn: Turn, messages: list[Message]) -> Event | None:
+def _calls_preview(reply: Reply) -> bool:
+    return any(call["function"]["name"] == "preview_order" for call in reply.tool_calls)
+
+
+def _bill_follows(reply: Reply, messages: list[Message]) -> bool:
+    if not reply.tool_calls:
+        return gate.latest_preview(messages) is not None
+    names = {call["function"]["name"] for call in reply.tool_calls}
+    return bool(names & {"preview_order", *gate.CART_MUTATIONS})
+
+
+async def _speak(
+    llm: ChatModel,
+    request: list[Message],
+    tools: list[dict[str, Any]],
+    reply: Reply,
+    messages: list[Message],
+) -> AsyncIterator[Event]:
+    speech = Speech()
+    async for chunk in llm.stream(request, tools, reply):
+        text = speech.feed(chunk)
+        if text:
+            yield "token", {"text": text}
+    text = speech.finish(_bill_follows(reply, messages))
+    if text:
+        yield "token", {"text": text}
+    reply.text = speech.shown
+
+
+def _ending(turn: Turn, messages: list[Message]) -> Event | None:
     preview = gate.latest_preview(messages)
-    said = messages[-1].get("content") or ""
-    if preview is None:
-        if not (turn.bare_blocked and gate.standing_preview(turn.history, messages)):
-            return None
-        text = HOW_TO_ORDER
-    elif "?" in said:
+    if preview:
+        text, turn.asked = bill_text(preview), preview["confirmation_id"]
+    elif turn.bare_blocked and gate.standing_preview(turn.history, messages):
         text = HOW_TO_ORDER
     else:
-        template = ASK_ABOVE_LIMIT if preview.get("requires_amount_ack") else ASK
-        text, turn.asked = template.format(total=preview["total"]), preview["confirmation_id"]
-    messages[-1]["content"] = f"{said}\n\n{text}"
-    return "token", {"text": f"\n\n{text}"}
+        return None
+    said = any(m["role"] == "assistant" and (m.get("content") or "").strip() for m in messages)
+    if messages[-1]["role"] == "assistant":
+        before = (messages[-1]["content"] or "").rstrip()
+        messages[-1]["content"] = f"{before}\n\n{text}" if before else text
+    else:
+        messages.append({"role": "assistant", "content": text})
+    return "token", {"text": f"\n\n{text}" if said else text}
 
 
 def _done(started: float, prompt: int, completion: int, tool_calls: int, answered: bool) -> Event:
@@ -203,8 +229,10 @@ async def run_turn(
     for _ in range(settings.agent_max_steps):
         reply = Reply()
         try:
-            async for text in llm.stream(system + turn.history + messages, tools, reply):
-                yield "token", {"text": text}
+            async for event in _speak(
+                llm, system + turn.history + messages, tools, reply, messages
+            ):
+                yield event
         except APIError as err:
             log.error("LLM call failed: %s %s", type(err).__name__, err)
             message = _failure_text(err)
@@ -213,7 +241,8 @@ async def run_turn(
             return
         prompt_tokens += reply.prompt_tokens
         completion_tokens += reply.completion_tokens
-        if not reply.tool_calls and not reply.text.strip():
+        bill_ready = not reply.tool_calls and _bill_follows(reply, messages)
+        if not reply.tool_calls and not reply.text.strip() and not bill_ready:
             log.warning("empty LLM reply, finish_reason=%s", reply.finish_reason)
             reply.text = EMPTY_REPLY
             yield "token", {"text": EMPTY_REPLY}
@@ -224,14 +253,18 @@ async def run_turn(
         if not reply.tool_calls:
             answered = True
             break
+        asked_for_bill, start = _calls_preview(reply), len(messages) - 1
         async for event in _run_batch(mcp, turn, messages, reply):
             yield event
         tool_calls += len(reply.tool_calls)
+        if asked_for_bill and gate.latest_preview(messages[start:]):
+            answered = True
+            break
     if not answered:
         log.warning("turn hit AGENT_MAX_STEPS=%s", settings.agent_max_steps)
         messages.append({"role": "assistant", "content": OUT_OF_STEPS})
         yield "token", {"text": OUT_OF_STEPS}
-    ask = _ask_to_place(turn, messages) if answered else None
-    if ask:
-        yield ask
+    ending = _ending(turn, messages) if answered else None
+    if ending:
+        yield ending
     yield _done(started, prompt_tokens, completion_tokens, tool_calls, answered)

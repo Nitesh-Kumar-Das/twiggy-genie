@@ -140,7 +140,6 @@ async def test_I11_gate_blocks_place_in_the_same_turn_as_preview(client, script)
     script(
         [
             use(("add_to_cart", {"dish_id": "D0001", "quantity": 2})),
-            use(("preview_order", {})),
             lambda m: ("", [("place_order", {"confirmation_id": last_preview_id(m)})]),
             say("Shall I place it?"),
         ]
