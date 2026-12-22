@@ -80,16 +80,20 @@ async def test_G2_context_block_carries_the_usual_order(client, script) -> None:
     assert NOTHING_TO_REFER_TO not in context
 
 
-async def test_M4_3_first_message_with_nothing_to_refer_to_says_so(client, script) -> None:
+async def test_M4_3_nothing_to_refer_to_until_a_tool_has_run(client, script) -> None:
     headers = await eval_headers(client, diet="veg", city="Bengaluru")
-    llm = script([say("Which dish?"), say("Which dish?")])
+    search = use(("search_restaurants", {"query": "dosa"}))
+    llm = script([say("Hello! Hungry?"), search, say("Try a dosa?"), say("Which one?")])
 
-    events = await chat(client, headers, message="double it")
+    events = await chat(client, headers, message="hi")
     conversation_id = named(events, "conversation")[0]["conversation_id"]
+    await chat(client, headers, conversation_id=conversation_id, message="any dosa?")
     await chat(client, headers, conversation_id=conversation_id, message="double it")
 
-    assert llm.seen[0][1]["content"].endswith(NOTHING_TO_REFER_TO)
-    assert NOTHING_TO_REFER_TO not in llm.seen[1][1]["content"]
+    first, after_hi, _, after_search = [seen[1]["content"] for seen in llm.seen]
+    assert first.endswith(NOTHING_TO_REFER_TO)
+    assert after_hi.endswith(NOTHING_TO_REFER_TO)
+    assert NOTHING_TO_REFER_TO not in after_search
 
 
 async def test_M4_3_a_cart_item_is_something_to_refer_to(client, script) -> None:

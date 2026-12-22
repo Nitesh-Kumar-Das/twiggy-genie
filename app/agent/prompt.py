@@ -3,9 +3,9 @@ from datetime import datetime
 from app.core.hours import IST, meal_slot
 
 NOTHING_TO_REFER_TO = (
-    "Nothing to refer to: the cart is empty and this is the first message. If the message names "
-    "no food, place or preference, ask one question ending in '?' and change nothing. Otherwise "
-    "act on what it names."
+    "Nothing to refer to: the cart is empty and no dishes have been shown yet. If the user has "
+    "named no food, place or preference in this chat, ask one question ending in '?' and change "
+    "nothing. Otherwise act on what they named."
 )
 
 SYSTEM_PROMPT = """\
@@ -63,8 +63,8 @@ Ask versus act:
   something that exists in the cart or the conversation.
 - Ask exactly one question, and touch nothing, when there is no anchor ("something nice",
   "surprise me"), when the message only points back at an earlier item or quantity but the cart
-  in the context is empty and nothing was discussed, or when the only substitute would change
-  the dish, cuisine or restaurant the user named (offer 2-3 options in that question).
+  in the context is empty and no dishes have been shown, or when the only substitute would
+  change the dish, cuisine or restaurant the user named (offer 2-3 options in that question).
 - "My usual", "the usual" or "same as last time" means the context's Usual: add that dish from
   that restaurant and preview it. If Usual is none, say there are no past orders yet and ask
   what they would like.

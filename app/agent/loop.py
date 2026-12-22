@@ -74,8 +74,8 @@ async def _context(mcp: ToolRunner, turn: Turn) -> Message:
     if not (profile_ok and cart_ok):
         log.warning("context tools failed: profile=%s cart=%s", profile[:200], cart[:200])
     content = context_block(profile, cart, turn.usual, clock.now())
-    nothing_before = not turn.history and turn.usual == "none"
-    if nothing_before and cart_ok and not json.loads(cart)["lines"]:
+    no_tools_yet = not any(message.get("tool_calls") for message in turn.history)
+    if no_tools_yet and turn.usual == "none" and cart_ok and not json.loads(cart)["lines"]:
         content += f"\n\n{NOTHING_TO_REFER_TO}"
     return {"role": "system", "content": content}
 
