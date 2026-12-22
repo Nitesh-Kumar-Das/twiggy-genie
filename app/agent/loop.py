@@ -1,4 +1,5 @@
 import json
+import logging
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -13,6 +14,8 @@ from app.agent.gate import Message
 from app.agent.llm import Reply, cost_usd
 from app.agent.prompt import SYSTEM_PROMPT, context_block
 from app.config import settings
+
+log = logging.getLogger(__name__)
 
 OUT_OF_STEPS = "Sorry, I couldn't finish that. Could you say it again more simply?"
 
@@ -91,7 +94,8 @@ async def run_turn(
         try:
             async for text in llm.stream(system + turn.history + messages, tools, reply):
                 yield "token", {"text": text}
-        except APIError:
+        except APIError as err:
+            log.warning("LLM call failed: %s %s", type(err).__name__, err)
             yield "error", {"message": "The assistant is unavailable right now. Try again."}
             return
         prompt_tokens += reply.prompt_tokens
