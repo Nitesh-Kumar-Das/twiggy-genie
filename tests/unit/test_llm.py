@@ -24,6 +24,8 @@ def chunk(content=None, tool_calls=None, usage=None, finish=None) -> NS:
 
 async def stream_of(chunks):
     for item in chunks:
+        if isinstance(item, Exception):
+            raise item
         yield item
 
 
@@ -132,6 +134,13 @@ async def test_third_transient_error_is_raised() -> None:
     with pytest.raises(APIConnectionError):
         await collect(client)
     assert client.calls == 3
+
+
+async def test_stream_that_breaks_midway_becomes_a_connection_error() -> None:
+    client = FakeClient([chunk(content="Hel"), httpx.ReadTimeout("read timed out")])
+    with pytest.raises(APIConnectionError):
+        await collect(client)
+    assert client.calls == 1
 
 
 async def test_bad_request_is_not_retried() -> None:

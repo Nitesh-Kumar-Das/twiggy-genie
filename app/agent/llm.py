@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 from openai import APIConnectionError, AsyncOpenAI, InternalServerError, RateLimitError
 
 from app.config import settings
@@ -17,6 +18,7 @@ RETRY_DELAYS_SECONDS = (1.0, 4.0)
 TIMEOUT_SECONDS = 60.0
 NO_KEY = "unset"
 TRANSIENT = (APIConnectionError, RateLimitError, InternalServerError)
+STREAM_REQUEST = httpx.Request("POST", "/chat/completions")
 
 
 @dataclass
@@ -105,17 +107,21 @@ class LLM:
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], reply: Reply
     ) -> AsyncIterator[str]:
         calls: dict[int | str, dict[str, Any]] = {}
-        async for chunk in await self._open(messages, tools):
-            if chunk.usage:
-                reply.prompt_tokens += chunk.usage.prompt_tokens or 0
-                reply.completion_tokens += chunk.usage.completion_tokens or 0
-            for choice in chunk.choices:
-                reply.finish_reason = choice.finish_reason or reply.finish_reason
-                if choice.delta.content:
-                    reply.text += choice.delta.content
-                    yield choice.delta.content
-                for delta in choice.delta.tool_calls or []:
-                    _add_tool_delta(calls, delta)
+        try:
+            async for chunk in await self._open(messages, tools):
+                if chunk.usage:
+                    reply.prompt_tokens += chunk.usage.prompt_tokens or 0
+                    reply.completion_tokens += chunk.usage.completion_tokens or 0
+                for choice in chunk.choices:
+                    reply.finish_reason = choice.finish_reason or reply.finish_reason
+                    if choice.delta.content:
+                        reply.text += choice.delta.content
+                        yield choice.delta.content
+                    for delta in choice.delta.tool_calls or []:
+                        _add_tool_delta(calls, delta)
+        except httpx.TransportError as err:
+            message = f"the reply stream broke: {type(err).__name__}"
+            raise APIConnectionError(message=message, request=STREAM_REQUEST) from err
         reply.tool_calls = list(calls.values())
         for call in reply.tool_calls:
             call["id"] = call["id"] or f"call_{uuid.uuid4().hex[:16]}"
