@@ -34,7 +34,10 @@ def limit_per_user(user: CurrentUser) -> None:
     chat_limit.hit(str(user.id))
 
 
-async def opened(data: ChatIn, user: CurrentUser) -> tuple[UUID, list[dict[str, Any]]]:
+Opened = tuple[UUID, list[dict[str, Any]], str | None]
+
+
+async def opened(data: ChatIn, user: CurrentUser) -> Opened:
     return await chat_service.open_conversation(user, data.conversation_id)
 
 
@@ -43,22 +46,23 @@ async def chat(
     data: ChatIn,
     user: CurrentUser,
     token: Token,
-    conversation: Annotated[tuple[UUID, list[dict[str, Any]]], Depends(opened)],
+    conversation: Annotated[Opened, Depends(opened)],
     llm: Annotated[ChatModel, Depends(get_llm)],
     transport: Annotated[httpx2.AsyncBaseTransport | None, Depends(mcp_transport)],
 ) -> AsyncIterable[ServerSentEvent]:
-    conversation_id, history = conversation
+    conversation_id, history, pending = conversation
     yield ServerSentEvent(event="conversation", data={"conversation_id": str(conversation_id)})
     messages: list[dict[str, Any]] = []
     ended = False
     try:
         usual = await order_service.usual(user)
         message = data.message.strip() or CONFIRM_TEXT
-        turn = Turn(history, message, data.confirm, usual.model_dump_json() if usual else "none")
+        usual_json = usual.model_dump_json() if usual else "none"
+        turn = Turn(history, message, data.confirm, usual_json, pending)
         async with mcp_client.connect(token, transport) as mcp:
             async for name, payload in run_turn(llm, mcp, turn, messages):
                 if name in ("done", "error"):
-                    await chat_service.save_turn(conversation_id, messages)
+                    await chat_service.save_turn(conversation_id, messages, turn.asked)
                     ended = True
                 yield ServerSentEvent(event=name, data=payload)
     except Exception:

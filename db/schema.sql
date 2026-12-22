@@ -99,6 +99,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     created_at timestamptz NOT NULL
 );
 
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pending_confirmation uuid;
+
 CREATE TABLE IF NOT EXISTS messages (
     id bigserial PRIMARY KEY,
     conversation_id uuid NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,

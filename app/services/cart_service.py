@@ -8,7 +8,7 @@ from app.core.eta import cart_eta, travel_minutes
 from app.core.guardrails import HIGH_VALUE_THRESHOLD, Violation, check_dish
 from app.errors import HINTS, DomainError
 from app.models import CartLine, CartView, Dish, Profile, Restaurant
-from app.repo import carts, catalog
+from app.repo import carts, catalog, conversations
 
 MAX_QUANTITY = 20
 
@@ -80,6 +80,7 @@ async def add(user: Profile, dish_id: str, quantity: int, replace_cart: bool) ->
         raise_violations(check_dish(user, dish, restaurant, hours_check_time()))
         now = clock.now()
         current = await carts.lock_cart(conn, user.id, now)
+        await conversations.unbind_questions(conn, user.id)
         if current not in (None, restaurant.id) and not replace_cart:
             other = await catalog.get_restaurant(conn, current)
             raise DomainError(
@@ -100,6 +101,7 @@ async def update(user: Profile, dish_id: str, quantity: int) -> CartView:
     async with db.connection() as conn:
         now = clock.now()
         await carts.lock_cart(conn, user.id, now)
+        await conversations.unbind_questions(conn, user.id)
         if quantity == 0:
             found = await carts.delete_item(conn, user.id, dish_id)
         else:
@@ -116,6 +118,7 @@ async def clear(user: Profile) -> CartView:
     async with db.connection() as conn:
         now = clock.now()
         await carts.lock_cart(conn, user.id, now)
+        await conversations.unbind_questions(conn, user.id)
         await carts.clear_items(conn, user.id)
         await carts.set_restaurant(conn, user.id, None, now)
         return await _view(conn, user)

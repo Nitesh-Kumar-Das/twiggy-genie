@@ -11,25 +11,41 @@ BLOCKED_AMOUNT = (
     "GATE: this total is above ₹2,000. Ask the user to confirm the exact total, "
     "for example 'yes, confirm ₹<total>'."
 )
-AFFIRMATIVE = re.compile(
-    r"^(yes|y|yeah|yep|yup|ok|okay|sure|confirm|confirmed|place it|place the order|go ahead|"
-    r"do it|haan|ha|haa|theek hai|kar do|order kar do)"
-    r"([, ]+(confirm(ed)? *)?(₹|rs\.? *|inr *)?(?P<amount>\d[\d,]{2,}))?[.! ]*$",
-    re.IGNORECASE,
+BLOCKED_BARE = (
+    "GATE: the user's yes answers your last question, not the bill, so no order was placed. "
+    "Act on it as the answer to that question, and preview again if the cart changes. "
+    "Do not call place_order this turn."
 )
+AMOUNT = r"([, ]+(confirm(ed)? *)?(₹|rs\.? *|inr *)?(?P<amount>\d[\d,]{2,}))?[.! ]*$"
+BARE = r"(yes|y|yeah|yep|yup|ok|okay|sure|go ahead|do it|haan|ha|haa|theek hai|kar do)"
+PLACE = (
+    r"(place it|place the order|place order|order it|order kar do|"
+    r"confirm(ed)?( the order| order)?)"
+)
+EXPLICIT = re.compile(rf"^({BARE}[, ]+)?{PLACE}{AMOUNT}", re.IGNORECASE)
+AFFIRMATIVE = re.compile(rf"^{BARE}{AMOUNT}", re.IGNORECASE)
 
 Message = dict[str, Any]
 
 
-def is_confirmation(text: str) -> bool:
-    return AFFIRMATIVE.match(text.strip()) is not None
+def _match(text: str) -> tuple[str, re.Match[str]] | None:
+    for kind, pattern in (("explicit", EXPLICIT), ("bare", AFFIRMATIVE)):
+        match = pattern.match(text.strip())
+        if match:
+            return kind, match
+    return None
+
+
+def confirmation_kind(text: str) -> str | None:
+    found = _match(text)
+    return found[0] if found else None
 
 
 def stated_amount(text: str) -> int | None:
-    match = AFFIRMATIVE.match(text.strip())
-    if match is None or match["amount"] is None:
+    found = _match(text)
+    if found is None or found[1]["amount"] is None:
         return None
-    return int(match["amount"].replace(",", ""))
+    return int(found[1]["amount"].replace(",", ""))
 
 
 def _succeeded(message: Message) -> dict[str, Any] | None:
@@ -42,7 +58,7 @@ def _succeeded(message: Message) -> dict[str, Any] | None:
     return body
 
 
-def _latest_preview(messages: list[Message]) -> dict[str, Any] | None:
+def latest_preview(messages: list[Message]) -> dict[str, Any] | None:
     names: dict[str, str] = {}
     preview = None
     for message in messages:
@@ -71,18 +87,22 @@ def check_place(
     turn: list[Message],
     user_message: str,
     confirm: bool,
+    pending: str | None,
     args: dict[str, Any],
 ) -> str | None:
     last = _last_turn(history)
-    shown = _latest_preview(last)
-    if shown is None or _latest_preview(last + turn) != shown:
+    shown = latest_preview(last)
+    if shown is None or latest_preview(last + turn) != shown:
         return BLOCKED
     if args.get("confirmation_id") != shown.get("confirmation_id"):
         return BLOCKED
     if confirm:
         return None
-    if not is_confirmation(user_message):
+    kind = confirmation_kind(user_message)
+    if kind is None:
         return BLOCKED
+    if kind == "bare" and pending != shown.get("confirmation_id"):
+        return BLOCKED_BARE
     if shown.get("requires_amount_ack") and stated_amount(user_message) != shown.get("total"):
         return BLOCKED_AMOUNT
     return None

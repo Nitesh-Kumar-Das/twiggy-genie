@@ -22,6 +22,12 @@ OUT_OF_STEPS = "Sorry, I couldn't finish that. Could you say it again more simpl
 EMPTY_REPLY = "Sorry, I didn't get that. Could you rephrase?"
 UNAVAILABLE = "The assistant is unavailable right now. Try again in a minute."
 BROKEN_CHAT = "This chat hit an error I can't recover from. Please start a new chat."
+ASK = "Place this order for ₹{total}?"
+ASK_ABOVE_LIMIT = (
+    'Place this order for ₹{total}? It is above ₹2,000, so reply "yes, confirm {total}" '
+    "or tap Place order."
+)
+HOW_TO_ORDER = 'To order, say "place it" or tap Place order.'
 
 
 class ChatModel(Protocol):
@@ -42,6 +48,8 @@ class Turn:
     user_message: str
     confirm: bool
     usual: str
+    pending: str | None
+    asked: str | None = None
 
 
 def _tool_message(call_id: str, text: str) -> Message:
@@ -74,7 +82,9 @@ async def _run_tool(
         log.warning("bad tool arguments for %s: %s", name, call["function"]["arguments"][:200])
         ok, text = False, _error_text("BAD_ARGUMENTS", "Tool arguments must be a JSON object.")
     elif name == "place_order":
-        blocked = gate.check_place(turn.history, messages, turn.user_message, turn.confirm, args)
+        blocked = gate.check_place(
+            turn.history, messages, turn.user_message, turn.confirm, turn.pending, args
+        )
     if blocked:
         ok, text = False, _error_text("GATE", blocked)
     elif isinstance(args, dict):
@@ -123,6 +133,20 @@ async def _run_batch(
         reply.tool_calls.append(call)
         async for event in _run_tool(mcp, turn, messages, call):
             yield event
+
+
+def _ask_to_place(turn: Turn, messages: list[Message]) -> Event | None:
+    preview = gate.latest_preview(messages)
+    if preview is None:
+        return None
+    said = messages[-1].get("content") or ""
+    if "?" in said:
+        text = HOW_TO_ORDER
+    else:
+        template = ASK_ABOVE_LIMIT if preview.get("requires_amount_ack") else ASK
+        text, turn.asked = template.format(total=preview["total"]), preview["confirmation_id"]
+    messages[-1]["content"] = f"{said}\n\n{text}"
+    return "token", {"text": f"\n\n{text}"}
 
 
 def _done(started: float, prompt: int, completion: int, tool_calls: int, answered: bool) -> Event:
@@ -183,4 +207,7 @@ async def run_turn(
         log.warning("turn hit AGENT_MAX_STEPS=%s", settings.agent_max_steps)
         messages.append({"role": "assistant", "content": OUT_OF_STEPS})
         yield "token", {"text": OUT_OF_STEPS}
+    ask = _ask_to_place(turn, messages) if answered else None
+    if ask:
+        yield ask
     yield _done(started, prompt_tokens, completion_tokens, tool_calls, answered)

@@ -23,18 +23,22 @@ async def _check_owner(conn: Any, user: Profile, conversation_id: UUID) -> None:
 
 async def open_conversation(
     user: Profile, conversation_id: UUID | None
-) -> tuple[UUID, list[dict[str, Any]]]:
+) -> tuple[UUID, list[dict[str, Any]], str | None]:
     async with db.connection() as conn:
         if conversation_id is None:
-            return await conversations.create(conn, user.id, clock.now()), []
+            return await conversations.create(conn, user.id, clock.now()), [], None
         await _check_owner(conn, user, conversation_id)
         recent = await conversations.recent_messages(conn, conversation_id, HISTORY_MESSAGES)
-    return conversation_id, _from_user_turn(recent)
+        pending = await conversations.take_pending(conn, conversation_id)
+    return conversation_id, _from_user_turn(recent), pending
 
 
-async def save_turn(conversation_id: UUID, messages: list[dict[str, Any]]) -> None:
+async def save_turn(
+    conversation_id: UUID, messages: list[dict[str, Any]], asked: str | None
+) -> None:
     async with db.connection() as conn:
         await conversations.insert_messages(conn, conversation_id, messages, clock.now())
+        await conversations.set_pending(conn, conversation_id, asked)
 
 
 async def history(user: Profile, conversation_id: UUID) -> list[ChatMessage]:

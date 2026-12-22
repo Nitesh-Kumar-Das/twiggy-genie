@@ -22,6 +22,35 @@ async def owned(conn: AsyncConnection, conversation_id: UUID, user_id: UUID) -> 
     return await cur.fetchone() is not None
 
 
+async def take_pending(conn: AsyncConnection, conversation_id: UUID) -> str | None:
+    cur = await conn.execute(
+        "SELECT pending_confirmation FROM conversations WHERE id = %s FOR UPDATE",
+        (conversation_id,),
+    )
+    row = await cur.fetchone()
+    await conn.execute(
+        "UPDATE conversations SET pending_confirmation = NULL WHERE id = %s", (conversation_id,)
+    )
+    return str(row["pending_confirmation"]) if row and row["pending_confirmation"] else None
+
+
+async def set_pending(
+    conn: AsyncConnection, conversation_id: UUID, confirmation_id: str | None
+) -> None:
+    await conn.execute(
+        "UPDATE conversations SET pending_confirmation = %s WHERE id = %s",
+        (UUID(confirmation_id) if confirmation_id else None, conversation_id),
+    )
+
+
+async def unbind_questions(conn: AsyncConnection, user_id: UUID) -> None:
+    await conn.execute(
+        "UPDATE conversations SET pending_confirmation = NULL"
+        " WHERE user_id = %s AND pending_confirmation IS NOT NULL",
+        (user_id,),
+    )
+
+
 async def recent_messages(
     conn: AsyncConnection, conversation_id: UUID, limit: int
 ) -> list[dict[str, Any]]:
