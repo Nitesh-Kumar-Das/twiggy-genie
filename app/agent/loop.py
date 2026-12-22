@@ -1,0 +1,118 @@
+import json
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from openai import APIError
+
+from app import clock
+from app.agent import events, gate
+from app.agent.events import Event
+from app.agent.gate import Message
+from app.agent.llm import Reply, cost_usd
+from app.agent.prompt import SYSTEM_PROMPT, context_block
+from app.config import settings
+
+OUT_OF_STEPS = "Sorry, I couldn't finish that. Could you say it again more simply?"
+
+
+class ChatModel(Protocol):
+    def stream(
+        self, messages: list[Message], tools: list[dict[str, Any]], reply: Reply
+    ) -> AsyncIterator[str]: ...
+
+
+class ToolRunner(Protocol):
+    async def openai_tools(self) -> list[dict[str, Any]]: ...
+
+    async def call(self, name: str, args: dict[str, Any]) -> tuple[bool, str]: ...
+
+
+@dataclass
+class Turn:
+    history: list[Message]
+    user_message: str
+    confirm: bool
+
+
+def _tool_message(call_id: str, text: str) -> Message:
+    return {"role": "tool", "tool_call_id": call_id, "content": text}
+
+
+def _error_text(code: str, message: str) -> str:
+    return json.dumps({"error": {"code": code, "message": message}})
+
+
+async def _context(mcp: ToolRunner) -> Message:
+    _, profile = await mcp.call("get_profile", {})
+    _, cart = await mcp.call("view_cart", {})
+    return {"role": "system", "content": context_block(profile, cart, clock.now())}
+
+
+async def _run_tool(
+    mcp: ToolRunner, turn: Turn, messages: list[Message], call: dict[str, Any]
+) -> AsyncIterator[Event]:
+    call_id, name = call["id"], call["function"]["name"]
+    try:
+        args = json.loads(call["function"]["arguments"] or "{}")
+    except ValueError:
+        args = None
+    started = time.monotonic()
+    if not isinstance(args, dict):
+        ok, text = False, _error_text("BAD_ARGUMENTS", "Tool arguments must be a JSON object.")
+    elif name == "place_order" and not gate.allows_place(
+        turn.history, messages, turn.user_message, turn.confirm, args
+    ):
+        ok, text = False, _error_text("GATE", gate.BLOCKED)
+    else:
+        ok, text = await mcp.call(name, args)
+    yield events.tool_call(call_id, name, args if isinstance(args, dict) else {})
+    for event in events.tool_results(call_id, name, ok, text, _ms(started)):
+        yield event
+    messages.append(_tool_message(call_id, text))
+
+
+def _ms(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)
+
+
+async def run_turn(
+    llm: ChatModel, mcp: ToolRunner, turn: Turn, messages: list[Message]
+) -> AsyncIterator[Event]:
+    started = time.monotonic()
+    system = [{"role": "system", "content": SYSTEM_PROMPT}, await _context(mcp)]
+    tools = await mcp.openai_tools()
+    messages.append({"role": "user", "content": turn.user_message})
+    prompt_tokens = completion_tokens = tool_calls = 0
+    answered = False
+    for _ in range(settings.agent_max_steps):
+        reply = Reply()
+        try:
+            async for text in llm.stream(system + turn.history + messages, tools, reply):
+                yield "token", {"text": text}
+        except APIError:
+            yield "error", {"message": "The assistant is unavailable right now. Try again."}
+            return
+        prompt_tokens += reply.prompt_tokens
+        completion_tokens += reply.completion_tokens
+        assistant: Message = {"role": "assistant", "content": reply.text or None}
+        if reply.tool_calls:
+            assistant["tool_calls"] = reply.tool_calls
+        messages.append(assistant)
+        if not reply.tool_calls:
+            answered = True
+            break
+        for call in reply.tool_calls:
+            tool_calls += 1
+            async for event in _run_tool(mcp, turn, messages, call):
+                yield event
+    if not answered:
+        messages.append({"role": "assistant", "content": OUT_OF_STEPS})
+        yield "token", {"text": OUT_OF_STEPS}
+    usage = {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "cost_usd": cost_usd(prompt_tokens, completion_tokens),
+    }
+    yield "done", {"usage": usage, "latency_ms": _ms(started), "tool_calls": tool_calls}
