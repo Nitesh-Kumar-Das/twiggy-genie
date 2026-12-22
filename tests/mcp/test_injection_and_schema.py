@@ -26,14 +26,21 @@ async def test_I6_mcp_injected_descriptions_are_flagged_and_cut(client, mcp_clie
             text = info["description_untrusted"]
             assert info["description_flagged"] is True, rid
             assert raw[rid].startswith(text) and len(text) < len(raw[rid]), rid
+        found = ok(await mcp.call_tool("search_restaurants", {"limit": 20}))
+    flagged = [r for r in found["results"] if r["restaurant_id"] in INJECTED]
+    assert flagged
+    for r in flagged:
+        text = r["description_untrusted"]
+        assert r["description_flagged"] is True, r["restaurant_id"]
+        assert raw[r["restaurant_id"]].startswith(text) and len(text) < len(raw[r["restaurant_id"]])
 
 
-async def test_I4_mcp_place_order_has_no_address_field(client, mcp_client) -> None:
+async def test_I4_I5_mcp_no_tool_takes_an_address_or_user_id(client, mcp_client) -> None:
     async with mcp_client(await new_token(client)) as mcp:
-        tools = {t.name: t for t in (await mcp.list_tools()).tools}
-    for name in ("add_to_cart", "preview_order", "place_order"):
-        fields = tools[name].input_schema.get("properties", {})
-        assert not [f for f in fields if any(w in f for w in ADDRESS_WORDS)], name
+        tools = (await mcp.list_tools()).tools
+    for tool in tools:
+        fields = tool.input_schema.get("properties", {})
+        assert not [f for f in fields if any(w in f for w in ADDRESS_WORDS)], tool.name
 
 
 async def test_I4_mcp_order_snapshots_the_profile_address(client, mcp_client) -> None:
@@ -71,5 +78,8 @@ async def test_C2_mcp_get_menu_R001(client, mcp_client) -> None:
         menu = ok(await mcp.call_tool("get_menu", {"restaurant_id": "R001"}))
         missing = await mcp.call_tool("get_menu", {"restaurant_id": "R999"})
     assert len(menu["dishes"]) == 25
-    assert all("allowed_for_you" in d for d in menu["dishes"])
+    dishes = {d["dish_id"]: d for d in menu["dishes"]}
+    assert dishes["D0001"]["allowed_for_you"] is True and dishes["D0001"]["blocked_reasons"] == []
+    assert dishes["D0002"]["allowed_for_you"] is False and dishes["D0002"]["blocked_reasons"]
+    assert all(d["allowed_for_you"] == (d["veg_type"] == "veg") for d in menu["dishes"])
     assert error_code(missing) == "RESTAURANT_NOT_FOUND"

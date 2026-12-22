@@ -43,3 +43,11 @@ async def test_rest_routes_still_win_over_the_mcp_mount(client: httpx.AsyncClien
     response = await client.get("/healthz")
     assert response.status_code == 200
     assert json.loads(response.text)["ok"] is True
+
+
+async def test_trailing_slash_post_redirects_to_mcp_keeping_the_method(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.post("/mcp/", json=INIT, headers=MCP_HEADERS)
+    assert response.status_code == 307
+    assert response.headers["location"].endswith("/mcp")

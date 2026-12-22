@@ -46,4 +46,6 @@ def ok(result: CallToolResult) -> dict[str, Any]:
 
 def error_code(result: CallToolResult) -> str:
     assert result.is_error, result.structured_content
-    return json.loads(result.content[0].text)["error"]["code"]
+    error = json.loads(result.content[0].text)["error"]
+    assert error["message"] and error["hint"], error
+    return error["code"]

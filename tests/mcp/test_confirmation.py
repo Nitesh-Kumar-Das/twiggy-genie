@@ -65,7 +65,8 @@ async def test_I2_mcp_concurrent_double_place_makes_one_order(client, mcp_client
     token, preview = await ready(client, mcp_client)
     async with mcp_client(token) as first, mcp_client(token) as second:
         results = await asyncio.gather(place(first, preview), place(second, preview))
-    assert sorted(r.is_error for r in results) == [False, True]
+    losers = [r for r in results if r.is_error]
+    assert len(losers) == 1 and error_code(losers[0]) == "CONFIRMATION_USED"
     with psycopg.connect(TEST_URL) as conn:
         row = conn.execute("SELECT count(*) FROM orders").fetchone()
     assert row == (1,)
