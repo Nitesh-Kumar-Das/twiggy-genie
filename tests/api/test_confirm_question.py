@@ -2,6 +2,7 @@ import pytest
 
 from app.agent.gate import BLOCKED_BARE
 from app.agent.loop import HOW_TO_ORDER
+from app.api import chat as chat_api
 from tests.api.chat_helpers import chat, last_preview_id, named, say, script, use
 from tests.api.helpers import eval_headers
 
@@ -112,11 +113,21 @@ async def test_I11_runtime_question_lasts_one_user_turn(client, script) -> None:
     assert not named(events, "order") and await order_count(client, headers) == 0
 
 
+CART_CHANGES = {
+    "add": ("POST", "/api/cart/items", {"json": {"dish_id": "D0001", "quantity": 1}}),
+    "update": ("PATCH", "/api/cart/items/D0001", {"json": {"quantity": 2}}),
+    "clear": ("DELETE", "/api/cart", {}),
+}
+
+
+@pytest.mark.parametrize("change", CART_CHANGES.values(), ids=CART_CHANGES.keys())
 async def test_I11_cart_change_outside_the_chat_unbinds_the_runtime_question(
-    client, script
+    client, script, change
 ) -> None:
+    method, url, body = change
     headers, conversation_id, _ = await bill(client, script, "Total ₹343.")
-    await client.patch("/api/cart/items/D0001", json={"quantity": 2}, headers=headers)
+    response = await client.request(method, url, headers=headers, **body)
+    assert response.status_code == 200
 
     events, llm = await answer(client, script, headers, conversation_id, "yes")
 
@@ -144,3 +155,36 @@ async def test_I11_no_order_hint_once_the_cart_is_cleared(client, script) -> Non
     events = await chat(client, headers, conversation_id=conversation_id, message="yes")
 
     assert HOW_TO_ORDER not in tokens(events)
+
+
+async def test_I11_a_turn_that_fails_leaves_no_runtime_question(
+    client, script, monkeypatch
+) -> None:
+    headers, conversation_id, _ = await bill(client, script, "Total ₹343.")
+
+    async def broken(user):
+        raise RuntimeError("usual order lookup failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(chat_api.order_service, "usual", broken)
+        failed = await chat(client, headers, conversation_id=conversation_id, message="hmm")
+    assert named(failed, "error")
+
+    events, llm = await answer(client, script, headers, conversation_id, "yes")
+
+    assert not named(events, "order") and await order_count(client, headers) == 0
+    assert BLOCKED_BARE in llm.seen[1][-1]["content"]
+
+
+async def test_I11_blocked_yes_then_a_new_bill_binds_the_new_question(client, script) -> None:
+    headers, conversation_id, _ = await bill(client, script, "Total ₹343. Want a second dosa?")
+    script([place(), use(("add_to_cart", {"dish_id": "D0001", "quantity": 1})), say("Added.")])
+
+    events = await chat(client, headers, conversation_id=conversation_id, message="yes")
+
+    total = named(events, "preview")[-1]["total"]
+    assert total > 343 and tokens(events).endswith(f"Place this order for ₹{total}?")
+    events, _ = await answer(client, script, headers, conversation_id, "yes")
+    assert named(events, "order")
+    orders = (await client.get("/api/orders", headers=headers)).json()
+    assert [o["total"] for o in orders] == [total]
