@@ -39,8 +39,10 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
   const [usual, setUsual] = useState<UsualOrder | null>(null)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
+  const [spoken, setSpoken] = useState(false)
   const [wide] = useState(() => window.matchMedia('(min-width: 860px)').matches)
   const end = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLTextAreaElement>(null)
 
   const add = (item: ChatItem) => setItems((prev) => [...prev, item])
 
@@ -118,8 +120,10 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
     return reply
   }
 
-  async function voice(text: string) {
-    speak(await talk(text))
+  function heard(text: string) {
+    setDraft(text)
+    setSpoken(true)
+    box.current?.focus()
   }
 
   function voiceFailed(error: string) {
@@ -135,7 +139,8 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
     const message = draft.trim()
     if (!message || busy) return
     setDraft('')
-    talk(message)
+    setSpoken(false)
+    talk(message).then((reply) => spoken && speak(reply))
   }
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -196,6 +201,7 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
           </label>
           <textarea
             id="message"
+            ref={box}
             rows={1}
             maxLength={2000}
             placeholder="Ask for a dish"
@@ -203,7 +209,7 @@ export default function Chat({ me, onProfile }: { me: Profile; onProfile: () => 
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKey}
           />
-          <VoiceButton disabled={busy} onHeard={voice} onError={voiceFailed} />
+          <VoiceButton disabled={busy} onHeard={heard} onError={voiceFailed} />
           <button disabled={busy || !draft.trim()}>Send</button>
         </form>
       </main>
