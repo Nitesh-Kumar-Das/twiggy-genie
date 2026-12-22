@@ -210,6 +210,30 @@ async def test_runtime_preview_skips_batches_already_previewed_or_left_empty(
     assert named(events, "preview") == []
 
 
+async def test_runtime_preview_reruns_when_the_cart_changes_after_the_models_preview(
+    client, script
+) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script(
+        [
+            use(
+                ("add_to_cart", {"dish_id": "D0001"}),
+                ("preview_order", {}),
+                ("update_cart_item", {"dish_id": "D0001", "quantity": 2}),
+            ),
+            say("Place it?"),
+        ]
+    )
+
+    events = await chat(client, headers, message="two masala dosas")
+
+    names = [call["name"] for call in named(events, "tool_call")]
+    assert names == ["add_to_cart", "preview_order", "update_cart_item", "preview_order"]
+    previews = named(events, "preview")
+    assert len(previews) == 2
+    assert previews[-1]["total"] == 2 * previews[0]["total"]
+
+
 async def test_runtime_preview_skips_a_failed_cart_change(client, script) -> None:
     headers = await eval_headers(client, diet="veg", city="Bengaluru")
     script([use(("add_to_cart", {"dish_id": "D9999"})), say("That dish doesn't exist.")])

@@ -17,6 +17,7 @@ from app.services import chat_service
 
 router = APIRouter(prefix="/api/chat")
 log = logging.getLogger(__name__)
+TURN_FAILED = "Something went wrong. Check your cart and orders before you try again."
 
 CONFIRM_TEXT = "Yes, place this order."
 
@@ -60,9 +61,7 @@ async def chat(
     except Exception:
         log.exception("chat turn failed in conversation %s", conversation_id)
         if not ended:
-            yield ServerSentEvent(
-                event="error", data={"message": "Something went wrong. Try again."}
-            )
+            yield ServerSentEvent(event="error", data={"message": TURN_FAILED})
 
 
 @router.get("/{conversation_id}")

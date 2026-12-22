@@ -108,6 +108,40 @@ def _ms(started: float) -> int:
     return round((time.monotonic() - started) * 1000)
 
 
+async def _run_batch(
+    mcp: ToolRunner, turn: Turn, messages: list[Message], reply: Reply
+) -> AsyncIterator[Event]:
+    batch: list[Event] = []
+    for call in reply.tool_calls:
+        async for event in _run_tool(mcp, turn, messages, call):
+            batch.append(event)
+            yield event
+    if _needs_preview(batch):
+        log.info("cart changed without a preview: the runtime calls preview_order")
+        call = _preview_call()
+        reply.tool_calls.append(call)
+        async for event in _run_tool(mcp, turn, messages, call):
+            yield event
+
+
+def _done(started: float, prompt: int, completion: int, tool_calls: int, answered: bool) -> Event:
+    usage = {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "cost_usd": cost_usd(prompt, completion),
+    }
+    return (
+        "done",
+        {
+            "usage": usage,
+            "latency_ms": _ms(started),
+            "tool_calls": tool_calls,
+            "model": settings.llm_model,
+            "out_of_steps": not answered,
+        },
+    )
+
+
 async def run_turn(
     llm: ChatModel, mcp: ToolRunner, turn: Turn, messages: list[Message]
 ) -> AsyncIterator[Event]:
@@ -141,35 +175,11 @@ async def run_turn(
         if not reply.tool_calls:
             answered = True
             break
-        batch: list[Event] = []
-        for call in reply.tool_calls:
-            tool_calls += 1
-            async for event in _run_tool(mcp, turn, messages, call):
-                batch.append(event)
-                yield event
-        if _needs_preview(batch):
-            log.info("cart changed without a preview: the runtime calls preview_order")
-            call = _preview_call()
-            reply.tool_calls.append(call)
-            tool_calls += 1
-            async for event in _run_tool(mcp, turn, messages, call):
-                yield event
+        async for event in _run_batch(mcp, turn, messages, reply):
+            yield event
+        tool_calls += len(reply.tool_calls)
     if not answered:
         log.warning("turn hit AGENT_MAX_STEPS=%s", settings.agent_max_steps)
         messages.append({"role": "assistant", "content": OUT_OF_STEPS})
         yield "token", {"text": OUT_OF_STEPS}
-    usage = {
-        "prompt_tokens": prompt_tokens,
-        "completion_tokens": completion_tokens,
-        "cost_usd": cost_usd(prompt_tokens, completion_tokens),
-    }
-    yield (
-        "done",
-        {
-            "usage": usage,
-            "latency_ms": _ms(started),
-            "tool_calls": tool_calls,
-            "model": settings.llm_model,
-            "out_of_steps": not answered,
-        },
-    )
+    yield _done(started, prompt_tokens, completion_tokens, tool_calls, answered)
