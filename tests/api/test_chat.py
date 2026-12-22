@@ -5,7 +5,7 @@ from app.agent.gate import BLOCKED
 from app.agent.loop import EMPTY_REPLY
 from app.config import settings
 from tests.api.chat_helpers import chat, last_preview_id, named, say, script, use
-from tests.api.helpers import eval_headers
+from tests.api.helpers import add_item, eval_headers
 
 __all__ = ["script"]
 
@@ -56,6 +56,25 @@ async def test_chat_context_block_carries_profile_and_cart(client, script) -> No
     assert context.startswith("Context from the server")
     assert '"diet":"jain"' in context and '"city":"Mumbai"' in context
     assert "Cart:" in context and "IST" in context
+    assert "Usual: none" in context
+
+
+async def test_G2_context_block_carries_the_usual_order(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    await add_item(client, headers, "D0001")
+    pv = (await client.post("/api/orders/preview", headers=headers)).json()
+    await client.post(
+        "/api/orders", json={"confirmation_id": pv["confirmation_id"]}, headers=headers
+    )
+    usual = (await client.get("/api/me/usual", headers=headers)).json()
+    llm = script([say("ok")])
+
+    await chat(client, headers, message="the usual please")
+
+    context = llm.seen[0][1]["content"]
+    usual_line = next(line for line in context.splitlines() if line.startswith("Usual: "))
+    assert usual["dish_name"] in usual_line and usual["restaurant_name"] in usual_line
+    assert '"dish_id":"D0001"' in usual_line
 
 
 async def test_I11_preview_then_yes_places_order(client, script) -> None:

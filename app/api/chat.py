@@ -13,7 +13,7 @@ from app.agent.loop import ChatModel, Turn, run_turn
 from app.api.deps import CurrentUser, Token
 from app.api.ratelimit import chat_limit
 from app.models import ChatIn, ChatMessage
-from app.services import chat_service
+from app.services import chat_service, order_service
 
 router = APIRouter(prefix="/api/chat")
 log = logging.getLogger(__name__)
@@ -41,6 +41,7 @@ async def opened(data: ChatIn, user: CurrentUser) -> tuple[UUID, list[dict[str, 
 @router.post("", response_class=EventSourceResponse, dependencies=[Depends(limit_per_user)])
 async def chat(
     data: ChatIn,
+    user: CurrentUser,
     token: Token,
     conversation: Annotated[tuple[UUID, list[dict[str, Any]]], Depends(opened)],
     llm: Annotated[ChatModel, Depends(get_llm)],
@@ -48,10 +49,12 @@ async def chat(
 ) -> AsyncIterable[ServerSentEvent]:
     conversation_id, history = conversation
     yield ServerSentEvent(event="conversation", data={"conversation_id": str(conversation_id)})
-    turn = Turn(history, data.message.strip() or CONFIRM_TEXT, data.confirm)
     messages: list[dict[str, Any]] = []
     ended = False
     try:
+        usual = await order_service.usual(user)
+        message = data.message.strip() or CONFIRM_TEXT
+        turn = Turn(history, message, data.confirm, usual.model_dump_json() if usual else "none")
         async with mcp_client.connect(token, transport) as mcp:
             async for name, payload in run_turn(llm, mcp, turn, messages):
                 if name in ("done", "error"):

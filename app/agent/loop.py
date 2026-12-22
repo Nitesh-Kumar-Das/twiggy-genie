@@ -41,6 +41,7 @@ class Turn:
     history: list[Message]
     user_message: str
     confirm: bool
+    usual: str
 
 
 def _tool_message(call_id: str, text: str) -> Message:
@@ -51,12 +52,12 @@ def _error_text(code: str, message: str) -> str:
     return json.dumps({"error": {"code": code, "message": message}})
 
 
-async def _context(mcp: ToolRunner) -> Message:
+async def _context(mcp: ToolRunner, usual: str) -> Message:
     profile_ok, profile = await mcp.call("get_profile", {})
     cart_ok, cart = await mcp.call("view_cart", {})
     if not (profile_ok and cart_ok):
         log.warning("context tools failed: profile=%s cart=%s", profile[:200], cart[:200])
-    return {"role": "system", "content": context_block(profile, cart, clock.now())}
+    return {"role": "system", "content": context_block(profile, cart, usual, clock.now())}
 
 
 async def _run_tool(
@@ -146,7 +147,7 @@ async def run_turn(
     llm: ChatModel, mcp: ToolRunner, turn: Turn, messages: list[Message]
 ) -> AsyncIterator[Event]:
     started = time.monotonic()
-    system = [{"role": "system", "content": SYSTEM_PROMPT}, await _context(mcp)]
+    system = [{"role": "system", "content": SYSTEM_PROMPT}, await _context(mcp, turn.usual)]
     tools = await mcp.openai_tools()
     messages.append({"role": "user", "content": turn.user_message})
     prompt_tokens = completion_tokens = tool_calls = 0
