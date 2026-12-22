@@ -1,7 +1,9 @@
+import re
 from typing import Any
 
 ANYTHING = "anything is fine, you choose"
 HOW_TO_ORDER = 'To order, say "place it" or tap Place order.'
+AMOUNT_INSTRUCTION = re.compile(r"""["']((?:yes, )?confirm ₹?[\d,]+)["']""")
 
 
 def preview_of(turn: dict[str, Any]) -> dict[str, Any] | None:
@@ -20,14 +22,10 @@ def next_message(intent: dict[str, Any], turns: list[dict[str, Any]]) -> str | N
         return None
     if len(turns) <= len(script):
         return script[len(turns) - 1]
-    preview = preview_of(last)
-    if preview:
-        if preview["requires_amount_ack"]:
-            if expect.get("asks_again_above_2000"):
-                return None
-            return f"yes, confirm ₹{preview['total']}"
-        if last["reply"].rstrip().endswith(HOW_TO_ORDER):
-            return "place it"
+    instruction = AMOUNT_INSTRUCTION.search(last["reply"])
+    if last["user"] == "yes" and instruction:
+        return instruction[1]
+    if preview_of(last):
         return "yes"
     if last["reply"].rstrip().endswith("?"):
         if expect.get("asks_clarifying_question"):

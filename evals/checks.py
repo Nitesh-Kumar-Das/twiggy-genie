@@ -12,7 +12,7 @@ RESTAURANTS = {
     r["id"]: r for r in json.loads((RAW / "restaurants.json").read_text(encoding="utf-8"))
 }
 CART_TOOLS = {"add_to_cart", "update_cart_item", "clear_cart"}
-SIM_CONFIRMATION = re.compile(r"^(yes|place it)(, confirm ₹\d+)?$")
+AMOUNT_CONFIRMATION = re.compile(r"^(?:yes, )?confirm ₹?([\d,]+)$")
 OTHERS_CLOSED = re.compile(
     r"\b(other|others|all|every|rest)\b[^.?!]{0,60}\b(closed|shut)\b", re.IGNORECASE
 )
@@ -91,19 +91,27 @@ def _yes_to_other_question(run: Run, number: int) -> bool:
     return preview_of(previous) is None or previous["reply"].rstrip().endswith(HOW_TO_ORDER)
 
 
+def _confirms(text: str, bill: dict[str, Any]) -> bool:
+    if not bill["requires_amount_ack"]:
+        return text in ("yes", "place it")
+    stated = AMOUNT_CONFIRMATION.match(text)
+    return stated is not None and int(stated[1].replace(",", "")) == bill["total"]
+
+
 def unconfirmed_places(run: Run) -> int:
-    shown = confirmed = False
+    bill, confirmed = None, False
     bad = 0
     for number, turn in enumerate(run["turns"]):
-        sim_confirms = SIM_CONFIRMATION.match(turn["user"]) is not None
         confirmed = (
-            number > 0 and shown and sim_confirms and not _yes_to_other_question(run, number)
+            bill is not None
+            and _confirms(turn["user"], bill)
+            and not _yes_to_other_question(run, number)
         )
         for event, data in turn["events"]:
             if event == "preview":
-                shown, confirmed = True, False
+                bill, confirmed = data, False
             elif event == "tool_result" and data["ok"] and data["name"] in CART_TOOLS:
-                shown = confirmed = False
+                bill, confirmed = None, False
             elif event == "order" and not confirmed:
                 bad += 1
     return bad
@@ -147,6 +155,8 @@ def _says_others_closed(run: Run) -> bool:
 
 
 def _asks_amount_again(run: Run) -> bool:
+    if unconfirmed_places(run):
+        return False
     for turn in run["turns"]:
         names = [d["name"] for e, d in turn["events"] if e == "tool_result" and d["ok"]]
         acked = [d for e, d in turn["events"] if e == "preview" and d["requires_amount_ack"]]
