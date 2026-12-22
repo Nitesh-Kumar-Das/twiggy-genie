@@ -22,6 +22,8 @@ from scripts.check_sensitive import files_to_check, forbidden_path, git, problem
         "keys/id_ed25519",
         "credentials.json",
         "mcp_config.json",
+        "evals/results/latest.md",
+        "evals/results/20261222T102158Z_gemini-3.1-flash-lite.json",
     ],
 )
 def test_sensitive_paths_are_forbidden(path: str) -> None:
