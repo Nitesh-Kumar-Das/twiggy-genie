@@ -8,7 +8,7 @@ it, and Genie, a chat agent that orders through those same MCP tools.
 
 Diet, allergen, closed-restaurant and amount rules are checked in code, not only in the prompt. An
 order needs a confirmation id from a preview of the same cart, and in the chat the user must
-confirm the bill first.
+confirm the bill first. [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works and why.
 
 Built solo by Nitesh Kumar Das. Commits appear under Dinesh-Das-2007 because that account is set up
 on the development PC.
@@ -156,13 +156,13 @@ Every setting the app reads. The examples are dummies.
 | Name | Required | Default | Example | What it does |
 |---|---|---|---|---|
 | `LLM_API_KEY` | For chat | empty | `changeme` | Key for the model provider, for example from Google AI Studio |
-| `LLM_MODEL` | For chat | empty | `gemini-3.1-flash-lite` | Model that runs Genie |
-| `LLM_FALLBACK_MODEL` | No | empty | `gemini-3.5-flash-lite` | [Backup model](#backup-model) for when the main model reaches its daily limit; empty is off |
+| `LLM_MODEL` | For chat | empty | `gemini-3.5-flash-lite` | Model that runs Genie |
+| `LLM_FALLBACK_MODEL` | No | empty | `gemini-3.1-flash-lite` | [Backup model](#backup-model) for when the main model reaches its daily limit; empty is off |
 | `LLM_BASE_URL` | No | `https://generativelanguage.googleapis.com/v1beta/openai/` | `https://llm.example/v1/` | OpenAI-compatible endpoint |
 | `LLM_REQUESTS_PER_MINUTE` | No | `0` | `12` | Spaces out model calls to stay under a per-minute limit; `0` is off |
 | `LLM_MAX_TOKENS` | No | `800` | `800` | Longest single model reply, in tokens |
-| `LLM_PRICE_IN_PER_MTOK` | No | `0.0` | `0.25` | Dollars per million input tokens, used only to report cost |
-| `LLM_PRICE_OUT_PER_MTOK` | No | `0.0` | `1.5` | Dollars per million output tokens, used only to report cost |
+| `LLM_PRICE_IN_PER_MTOK` | No | `0.0` | `0.30` | Dollars per million input tokens, used only to report cost |
+| `LLM_PRICE_OUT_PER_MTOK` | No | `0.0` | `2.50` | Dollars per million output tokens, used only to report cost |
 | `AGENT_MAX_STEPS` | No | `8` | `8` | Most model calls Genie makes for one message (1 to 20) |
 | `DATABASE_URL` | No | `postgresql://twiggy:twiggy@localhost:5432/twiggy` | `postgresql://twiggy:twiggy@localhost:5432/twiggy` | Postgres connection; the default is the Docker database |
 | `PORT` | No | `8000` | `8000` | Must match the port uvicorn uses, because Genie calls the MCP server on it |
@@ -173,8 +173,15 @@ Every setting the app reads. The examples are dummies.
 
 ## Backup model
 
-Genie runs on `LLM_MODEL`. When Google says that model's daily request limit is reached, Genie can
-carry on with a second model, set in `LLM_FALLBACK_MODEL`.
+| | Model | List price per 1M tokens, input / output |
+|---|---|---|
+| Production (`LLM_MODEL`) | `gemini-3.5-flash-lite` | $0.30 / $2.50 |
+| Backup (`LLM_FALLBACK_MODEL`) | `gemini-3.1-flash-lite` | $0.25 / $1.50 |
+
+Prices are the paid Standard tier for text on
+[Google's pricing page](https://ai.google.dev/gemini-api/docs/pricing), read on 23 Dec 2026. Genie
+runs on the free tier. When Google says the main model's daily request limit is reached, Genie
+carries on with the backup.
 
 - Empty (the default) turns the backup off.
 - Only a daily limit switches models. Per-minute limits, timeouts and server errors are retried on

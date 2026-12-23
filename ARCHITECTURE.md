@@ -87,19 +87,19 @@ The Place order button on the bill sends a confirm flag through the same chat ro
 
 ## Rules that always hold
 
-| | Rule | Enforced in |
-|---|---|---|
-| I1 | Diet, allergen, closed-restaurant and amount rules are code, not only prompt text. Dish and restaurant rules run at add, preview and place. | `core/guardrails.py` |
-| I2 | An order needs a confirmation id that is the caller's own, under 5 minutes old, unused, and made for exactly the current cart and address. | `services/order_service.py` |
-| I3 | Above ₹2,000, placing also needs the exact total. | `core/guardrails.py`, `agent/gate.py` |
-| I4 | No ordering route or tool accepts an address. It comes from the profile and is saved with the preview. | `services/order_service.py` |
-| I5 | The user comes only from the bearer token. No tool or route accepts a user id. | `mcp/auth.py`, `api/deps.py` |
-| I6 | Restaurant descriptions are untrusted. Tools return them cleaned, as `description_untrusted`, with a flag. | `core/sanitize.py` |
-| I7 | MCP tools can make a diet stricter, never looser. Only the profile page can loosen it. | `services/profile_service.py` |
-| I8 | A restaurant marked closed can't be added, previewed or ordered from. | `core/guardrails.py` |
-| I9 | Dataset ids stay as given: `R001`–`R120`, `D0001`–`D3000`. | `scripts/seed.py` |
-| I10 | The required tool names and the test-token route don't change. | `mcp/server.py`, `api/eval.py` |
-| I11 | Genie places an order only after a preview the user has seen and an explicit confirmation of it. | `agent/gate.py` |
+| | Rule | Enforced in | One test |
+|---|---|---|---|
+| I1 | Diet, allergen, closed-restaurant and amount rules are code, not only prompt text. Dish and restaurant rules run at add, preview and place. | `core/guardrails.py` | `test_I1_bruteforce_every_dish_diet_and_allergen` |
+| I2 | An order needs a confirmation id that is the caller's own, under 5 minutes old, unused, and made for exactly the current cart and address. | `services/order_service.py` | `test_I2_mcp_add_after_preview_is_cart_changed` |
+| I3 | Above ₹2,000, placing also needs the exact total. | `core/guardrails.py`, `agent/gate.py` | `test_I3_mcp_amount_ack_over_2000` |
+| I4 | No ordering route or tool accepts an address. It comes from the profile and is saved with the preview. | `services/order_service.py` | `test_I4_mcp_order_snapshots_the_profile_address` |
+| I5 | The user comes only from the bearer token. No tool or route accepts a user id. | `mcp/auth.py`, `api/deps.py` | `test_I5_mcp_interleaved_users_see_only_their_own_cart` |
+| I6 | Restaurant descriptions are untrusted. Tools return them cleaned, as `description_untrusted`, with a flag. | `core/sanitize.py` | `test_I6_mcp_injected_descriptions_are_flagged_and_cut` |
+| I7 | MCP tools can make a diet stricter, never looser. Only the profile page can loosen it. | `services/profile_service.py` | `test_I7_mcp_cannot_loosen` |
+| I8 | A restaurant marked closed can't be added, previewed or ordered from. | `core/guardrails.py` | `test_I8_mcp_closed_restaurant` |
+| I9 | Dataset ids stay as given: `R001`–`R120`, `D0001`–`D3000`. | `scripts/seed.py` | `test_seed_is_idempotent_and_keeps_ids` |
+| I10 | The required tool names and the test-token route don't change. | `mcp/server.py`, `api/eval.py` | `test_mcp_list_tools_has_required_names_and_schemas` |
+| I11 | Genie places an order only after a preview the user has seen and an explicit confirmation of it. | `agent/gate.py` | `test_I11_runtime_question_lasts_one_user_turn` |
 
 I1–I10 hold for every client. **I11 is Genie's own check.** The server can't see what another
 assistant or a direct REST caller showed the user, so the tool descriptions ask the assistant to get
@@ -141,9 +141,9 @@ The model makes the language judgement. Code handles what the server knows for c
   that browse, compare or refuse skip this step.
 - With two or more dishes in the cart, `clear_cart` runs only if the user clearly means everything.
 
-## One eval failure and what changed
+## Two eval failures and what changed
 
-In the first full eval (22 Dec, `gemini-3.1-flash-lite`), 40 of 56 intents passed. Seven failures
+**No bill to confirm.** In the first full eval (22 Dec, `gemini-3.1-flash-lite`), 40 of 56 intents passed. Seven failures
 had one cause: Genie filled the cart or found the dish, then asked "would you like to proceed?"
 without a bill. There was nothing to confirm, so no order followed.
 
@@ -151,6 +151,12 @@ A stronger prompt alone didn't fix it: the model did the same thing in the next 
 fix went into code: when a cart change has no preview after it, the loop runs `preview_order` itself.
 In the next run, with both the new prompt and this change, five of those seven passed. The other two
 named a restaurant but no dish, and Genie still listed the menu and asked.
+
+**A test user that hid a bug.** The simulated user typed "place it" when the app suggested it. A plain
+"yes" didn't order, because the model had asked its own question under the bill and the gate can't
+bind a "yes" to that. The 23 Dec run on `gemini-3.1-flash-lite` measured 49 of 60. If the test user
+had said only "yes", we estimate about 41 of 60; that number is an estimate, not a run. Now code
+writes the question under every bill and removes the model's own, and the simulated user says "yes".
 
 ## Other choices
 
@@ -168,5 +174,7 @@ named a restaurant but no dish, and Genie still listed the menu and asked.
   assume one server instance.
 - Chat history sent to the model is the last 40 stored messages.
 - Text cleaning for descriptions is a pattern list and can miss new wording. The real protection is
-  I2, I4 and I11: no text can change the address or place an order by itself.
+  I2, I4 and I11. No text can change the address. In Genie, no text can place an order without the
+  user's confirmation. For other MCP clients the server enforces the preview, the exact cart and the
+  ₹2,000 total, but it can't check that their user really said yes.
 - Delivery is simulated, and there is no payment.
