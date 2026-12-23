@@ -40,7 +40,7 @@ async def update_profile(
 
 async def lock_restrictions(conn: AsyncConnection, user_id: UUID) -> dict[str, Any]:
     cur = await conn.execute(
-        "SELECT diet, allergens FROM users WHERE id = %s FOR UPDATE", (user_id,)
+        "SELECT diet, allergens FROM users WHERE id = %s FOR NO KEY UPDATE", (user_id,)
     )
     return await cur.fetchone()
 

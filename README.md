@@ -265,6 +265,8 @@ of `--all`. Results go to `evals/results/`.
   it. The bill always shows the total before you confirm.
 - **Rate limits per IP address:** they trust the address the proxy forwards, so a client that can fake
   that header can get around them.
+- **Free hosting:** The site runs on free hosting, so the first request after a quiet period can take
+  several seconds.
 - **Delivery is simulated:** order status follows a clock. No restaurant or payment is involved,
   and totals have no fees or taxes.
 - **Orders above ₹2,000:** a plain "yes" isn't enough. The user confirms the exact total, for
