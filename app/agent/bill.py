@@ -1,8 +1,9 @@
 import re
 from typing import Any
 
-from app.agent.gate import Message, tool_results
+from app.agent.gate import CART_MUTATIONS, Message, tool_results
 from app.core.ranking import has_all_words
+from app.core.synonyms import NUMBER_WORDS
 
 ASK = "Place this order for ₹{total}? (yes / haan)"
 ASK_ABOVE_LIMIT = (
@@ -13,7 +14,16 @@ AMOUNT_REMINDER = (
     "This order is above ₹2,000. To place it, reply 'confirm {total}' or tap Place order."
 )
 OVER_BUDGET = "This is over your usual budget."
-SENTENCE_END = re.compile(r"(?<!\bRs)(?<!\brs)[.!?]+[\"')\]]*\s+|\n+")
+NAMED_DISH_FOUND = (
+    "The user named this dish and it is available. If they want to order it, call add_to_cart now "
+    "with the single best match and the quantity they asked for, then preview_order. Don't list "
+    "options and don't ask which one: they can change the pick at the bill."
+)
+FILLER_WORDS = NUMBER_WORDS | frozenset(
+    "a an the and or with of for in from some any me my please aur ya ka ke ki".split()
+)
+QUESTION = re.compile(r"[?؟]")
+SENTENCE_END = re.compile(r"(?<!\bRs)(?<!\brs)[.!?؟।]+[\"')\]]*\s+|\n+")
 
 
 def bill_text(preview: dict[str, Any]) -> str:
@@ -29,6 +39,12 @@ def bill_text(preview: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n\n" + ask.format(total=preview["total"])
 
 
+def _on_the_bill(wanted: str, names: list[str]) -> bool:
+    billed = re.findall(r"\w+", " ".join(names).lower())
+    words = [w for w in re.findall(r"\w+", wanted.lower()) if w not in FILLER_WORDS]
+    return all(any(b.startswith(w.removesuffix("s")) for b in billed) for w in words)
+
+
 def missing_note(history: list[Message], turn: list[Message], preview: dict[str, Any]) -> str:
     missing: dict[str, str] = {}
     for messages in (history, turn):
@@ -39,21 +55,33 @@ def missing_note(history: list[Message], turn: list[Message], preview: dict[str,
             if name != "search_restaurants" or not wanted:
                 continue
             missing.pop(wanted.lower(), None)
-            if body["results"]:
-                continue
-            reasons = ", ".join(hidden["reason"] for hidden in body["hidden_matches"])
-            missing[wanted.lower()] = (
-                f'"{wanted}" doesn\'t fit your profile ({reasons})'
-                if reasons
-                else f'I couldn\'t find "{wanted}"'
-            )
+            if not body["results"]:
+                missing[wanted.lower()] = wanted
     names = [line["name"] for line in preview["lines"]]
-    said = [
-        text
-        for wanted, text in missing.items()
-        if not any(has_all_words(wanted, name) for name in names)
-    ]
-    return f"{'; '.join(said)}, so this bill has {', '.join(names)}." if said else ""
+    unmatched = [f'"{wanted}"' for wanted in missing.values() if not _on_the_bill(wanted, names)]
+    return f"No exact match for {', '.join(unmatched)}." if unmatched else ""
+
+
+def named_dish_found(user_message: str, messages: list[Message]) -> bool:
+    called = {c["function"]["name"] for m in messages for c in m.get("tool_calls") or []}
+    if QUESTION.search(user_message) or called & {*CART_MUTATIONS, "preview_order", "place_order"}:
+        return False
+    found = False
+    for name, args, body in tool_results(messages):
+        query = args.get("query")
+        if name != "search_restaurants" or not query:
+            continue
+        if not body["results"]:
+            return False
+        found = found or (
+            has_all_words(query, user_message)
+            and any(
+                place["is_open"] and has_all_words(query, dish["name"])
+                for place in body["results"]
+                for dish in place["top_dishes"]
+            )
+        )
+    return found
 
 
 class Speech:
@@ -72,19 +100,22 @@ class Speech:
         ready = ""
         while end := SENTENCE_END.search(self.rest):
             sentence, self.rest = self.rest[: end.end()], self.rest[end.end() :]
-            if self.held or "?" in sentence:
+            if self.held or QUESTION.search(sentence):
                 self.held.append(sentence)
             else:
                 ready += sentence
         return self._show(ready)
 
-    def finish(self, drop_questions: bool, first_question_only: bool = False) -> str:
+    def finish(self, drop_questions: bool, question_last: bool = False) -> str:
         left = [*self.held, self.rest]
+        questions = [sentence for sentence in left if QUESTION.search(sentence)]
+        others = [sentence for sentence in left if not QUESTION.search(sentence)]
         dropped: list[str] = []
         if drop_questions:
-            dropped = [sentence for sentence in left if "?" in sentence]
-            left = [sentence for sentence in left if "?" not in sentence]
-        elif first_question_only and "?" in left[0]:
-            left, dropped = [left[0].rstrip()], left[1:]
-        self.dropped = [sentence.strip() for sentence in dropped if sentence.strip()]
+            left, dropped = others, questions
+        elif question_last and questions:
+            text, dropped = "".join(others).strip(), questions[1:]
+            gap = "\n\n" if "\n" in text else " "
+            left = [f"{text}{gap}" if text else "", questions[0].strip()]
+        self.dropped = [sentence.strip() for sentence in dropped]
         return self._show("".join(left))

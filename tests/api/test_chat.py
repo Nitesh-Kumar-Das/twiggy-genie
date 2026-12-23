@@ -1,6 +1,8 @@
 import httpx
+import pytest
 from openai import APIConnectionError, RateLimitError
 
+from app.agent.bill import NAMED_DISH_FOUND
 from app.agent.gate import BLOCKED
 from app.agent.loop import EMPTY_REPLY, OVER_LIMIT
 from app.agent.prompt import NOTHING_TO_REFER_TO
@@ -96,34 +98,127 @@ async def test_M4_3_nothing_to_refer_to_until_a_tool_has_run(client, script) -> 
     assert NOTHING_TO_REFER_TO not in after_search
 
 
-CHATTY = "Two of which dish? Let me know what you'd like!"
+def spoken(events) -> str:
+    return "".join(token["text"] for token in named(events, "token"))
 
 
-async def test_M4_3_with_nothing_to_refer_to_the_reply_ends_at_its_question(
-    client, script, caplog
+CHATTY = "Two of which dish? Dosa Hub is open. Or a drink?"
+QUESTION_LAST = "Dosa Hub is open. Two of which dish?"
+
+
+@pytest.mark.parametrize("tools", [[], [use(("search_restaurants", {}))]])
+async def test_M4_3_with_nothing_to_refer_to_the_question_comes_last(
+    client, script, caplog, tools
 ) -> None:
     headers = await eval_headers(client, diet="veg", city="Bengaluru")
-    script([say(CHATTY)])
+    script([*tools, say(CHATTY)])
 
     events = await chat(client, headers, message="make it two")
 
-    assert "".join(t["text"] for t in named(events, "token")) == "Two of which dish?"
-    assert "Let me know what you'd like!" in caplog.text
+    assert spoken(events) == QUESTION_LAST
+    assert "Or a drink?" in caplog.text
     conversation_id = named(events, "conversation")[0]["conversation_id"]
     history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
-    assert history[-1]["content"] == "Two of which dish?"
+    assert history[-1]["content"] == QUESTION_LAST
 
 
-async def test_M4_3_the_reply_is_not_cut_after_a_tool_or_with_a_cart(client, script) -> None:
+async def test_M4_3_the_reply_is_untouched_with_a_cart_or_after_a_cart_change(
+    client, script
+) -> None:
     headers = await eval_headers(client, diet="veg", city="Bengaluru")
-    script([use(("search_restaurants", {})), say(CHATTY)])
-    events = await chat(client, headers, message="make it two")
-    assert "".join(t["text"] for t in named(events, "token")) == CHATTY
+    add, clear = ("add_to_cart", {"dish_id": "D0001"}), ("clear_cart", {})
+    script([use(add, clear), say(CHATTY)])
+    assert spoken(await chat(client, headers, message="hello")) == CHATTY
 
     await add_item(client, headers, "D0001")
     script([say(CHATTY)])
-    events = await chat(client, headers, message="make it two")
-    assert "".join(t["text"] for t in named(events, "token")) == CHATTY
+    assert spoken(await chat(client, headers, message="make it two")) == CHATTY
+
+
+async def cart_names(client, headers) -> list[str]:
+    return [
+        line["name"] for line in (await client.get("/api/cart", headers=headers)).json()["lines"]
+    ]
+
+
+async def test_an_unclear_remove_never_empties_a_cart_of_two(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Chennai")
+    await add_item(client, headers, "D0128")
+    await add_item(client, headers, "D0129")
+    before = await cart_names(client, headers)
+    llm = script([use(("clear_cart", {})), say("Which one?")])
+
+    events = await chat(client, headers, message="remove it")
+
+    assert len(before) == 2 and await cart_names(client, headers) == before
+    result = named(events, "tool_result")[0]
+    assert result["name"] == "clear_cart" and result["ok"] is False
+    told = llm.seen[1][-1]["content"]
+    assert all(name in told for name in before)
+    assert "Ask which one" in told and "replace_cart" in told
+
+
+async def test_clear_cart_runs_when_the_user_means_everything(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Chennai")
+    await add_item(client, headers, "D0128")
+    await add_item(client, headers, "D0129")
+    script([use(("clear_cart", {})), say("Done.")])
+
+    await chat(client, headers, message="remove everything")
+
+    assert await cart_names(client, headers) == []
+
+
+async def test_clear_cart_runs_on_a_single_dish(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Chennai")
+    await add_item(client, headers, "D0128")
+    script([use(("clear_cart", {})), say("Done.")])
+
+    await chat(client, headers, message="remove it")
+
+    assert await cart_names(client, headers) == []
+
+
+SEARCH_DOSA = use(("search_restaurants", {"query": "masala dosa"}))
+OPTIONS = "Here are two places. Which one do you want?"
+
+
+async def test_a_named_dish_is_billed_in_the_same_turn_instead_of_listed(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    add = use(("add_to_cart", {"dish_id": "D0001", "quantity": 3}), ("preview_order", {}))
+    llm = script([SEARCH_DOSA, say(OPTIONS), add])
+
+    events = await chat(client, headers, message="3 masala dosas for my team")
+
+    assert OPTIONS not in spoken(events)
+    assert named(events, "preview")[-1]["lines"][0]["quantity"] == 3
+    assert NAMED_DISH_FOUND in llm.seen[1][-1]["content"]
+    assert llm.seen[2][-2]["content"] == OPTIONS
+    assert NAMED_DISH_FOUND in llm.seen[2][-1]["content"]
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+    history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
+    assert [m["role"] for m in history] == ["user", "assistant"]
+    later = script([say("ok")])
+    await chat(client, headers, conversation_id=conversation_id, message="hm")
+    assert NAMED_DISH_FOUND not in str(later.seen[0])
+
+
+async def test_a_second_listing_is_shown_so_the_turn_always_ends(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    llm = script([SEARCH_DOSA, say(OPTIONS), say(OPTIONS)])
+
+    events = await chat(client, headers, message="masala dosa")
+
+    assert spoken(events) == OPTIONS and len(llm.seen) == 3
+
+
+async def test_a_question_about_a_dish_is_simply_answered(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    llm = script([SEARCH_DOSA, say("It is mild.")])
+
+    events = await chat(client, headers, message="is the masala dosa spicy?")
+
+    assert spoken(events) == "It is mild." and len(llm.seen) == 2
 
 
 async def test_M4_3_a_cart_item_is_something_to_refer_to(client, script) -> None:

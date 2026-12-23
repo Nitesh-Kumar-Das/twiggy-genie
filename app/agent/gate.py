@@ -19,6 +19,13 @@ BLOCKED_BARE = (
     "the order, say it is not placed yet; the app shows the user how to place it. "
     "Do not call place_order again this turn."
 )
+BLOCKED_CLEAR = (
+    "GATE: nothing was removed. The cart has {names}, and the user didn't say to remove "
+    "everything. Ask which one to remove, and end with that question. If they named one dish, "
+    "use update_cart_item with quantity 0 for it. To switch restaurants, use add_to_cart with "
+    "replace_cart=true instead. If they do want an empty cart, ask them to say "
+    '"clear my cart".'
+)
 NUMBER = r"(₹|rs\.? *|inr *)?(?P<amount>\d[\d,]{2,})"
 AMOUNT = rf"([, ]+(confirm(ed)? *)?{NUMBER})?[.! ]*$"
 YES = (
@@ -34,6 +41,30 @@ PLACE = (
 EXPLICIT = re.compile(rf"^({BARE}[, ]+)?{PLACE}([, ]+{POLITE})?{AMOUNT}", re.IGNORECASE)
 AFFIRMATIVE = re.compile(rf"^{BARE}{AMOUNT}", re.IGNORECASE)
 AMOUNT_ONLY = re.compile(rf"^{NUMBER}[.! ]*$", re.IGNORECASE)
+ALL = (
+    r"(everything|it all|all( of)?( it| them)|all( the)? (items|dishes)|all$|sab( kuch)?|sabhi|"
+    r"the (whole|entire) (cart|order))"
+)
+REMOVE = r"(remove|delete|drop|discard|cancel|hatao?|nikaa?lo?)"
+EMPTY = r"(clear|empty|reset|khaa?li|saaf)"
+CART = r"(cart|basket)"
+EVERYTHING = re.compile(
+    rf"\b{EMPTY}\b( (the|my|whole|entire|poora|pura))* ({CART}|{ALL})\b|"
+    rf"\b({CART}|sab( kuch)?)( ko)? {EMPTY}\b|"
+    rf"\b{REMOVE} {ALL}(?! \w*(dish|item))|"
+    rf"\b(sab( kuch)?|sabhi( items| dishes)?)( ko)? {REMOVE}\b|"
+    rf"\bstart (over|again|afresh|fresh)\b|^{ALL}( please)?$|"
+    r"सब( कुछ)? (हटा|निकाल)|कार्ट( को)? (खाली|साफ)",
+    re.IGNORECASE,
+)
+BOTH = re.compile(
+    rf"^(both|dono)( of them)?$|\b{REMOVE} both( of them)?$|\bdono( ko)? {REMOVE}\b",
+    re.IGNORECASE,
+)
+NOT_EVERYTHING = re.compile(
+    r"\b(except|but|not|don'?t|keep|only|leave|chhod\w*|siwa\w*|alawa|mat|nahi|nahin)\b",
+    re.IGNORECASE,
+)
 KINDS = (("explicit", EXPLICIT), ("bare", AFFIRMATIVE), ("amount", AMOUNT_ONLY))
 
 Message = dict[str, Any]
@@ -57,6 +88,13 @@ def stated_amount(text: str) -> int | None:
     if found is None or found[1]["amount"] is None:
         return None
     return int(found[1]["amount"].replace(",", ""))
+
+
+def means_everything(text: str, dishes: int) -> bool:
+    said = " ".join(re.sub(r"[.,!?]", " ", text).split())
+    if NOT_EVERYTHING.search(said):
+        return False
+    return bool(EVERYTHING.search(said) or (dishes == 2 and BOTH.search(said)))
 
 
 def _succeeded(message: Message) -> dict[str, Any] | None:

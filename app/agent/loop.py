@@ -10,7 +10,14 @@ from openai import APIError, BadRequestError, RateLimitError
 
 from app import clock
 from app.agent import events, gate
-from app.agent.bill import AMOUNT_REMINDER, Speech, bill_text, missing_note
+from app.agent.bill import (
+    AMOUNT_REMINDER,
+    NAMED_DISH_FOUND,
+    Speech,
+    bill_text,
+    missing_note,
+    named_dish_found,
+)
 from app.agent.events import Event
 from app.agent.gate import Message
 from app.agent.llm import Reply, cost_usd
@@ -79,6 +86,14 @@ async def _context(mcp: ToolRunner, turn: Turn) -> Message:
     return {"role": "system", "content": content}
 
 
+async def _clear_blocked(mcp: ToolRunner, turn: Turn) -> str | None:
+    ok, cart = await mcp.call("view_cart", {})
+    names = [line["name"] for line in json.loads(cart)["lines"]] if ok else []
+    if len(names) < 2 or gate.means_everything(turn.user_message, len(names)):
+        return None
+    return gate.BLOCKED_CLEAR.format(names=" and ".join(names))
+
+
 async def _run_tool(
     mcp: ToolRunner, turn: Turn, messages: list[Message], call: dict[str, Any]
 ) -> AsyncIterator[Event]:
@@ -97,6 +112,8 @@ async def _run_tool(
             turn.history, messages, turn.user_message, turn.confirm, turn.pending, args
         )
         turn.bare_blocked = turn.bare_blocked or blocked == gate.BLOCKED_BARE
+    elif name == "clear_cart":
+        blocked = await _clear_blocked(mcp, turn)
     if blocked:
         ok, text = False, _error_text("GATE", blocked)
     elif isinstance(args, dict):
@@ -174,15 +191,21 @@ async def _speak(
     tools: list[dict[str, Any]],
     reply: Reply,
     messages: list[Message],
+    hold: bool,
 ) -> AsyncIterator[Event]:
     speech = Speech()
     async for chunk in llm.stream(request, tools, reply):
         text = speech.feed(chunk)
-        if text:
+        if text and not hold:
             yield "token", {"text": text}
+    if hold and not reply.tool_calls:
+        reply.text = speech.shown + speech.finish(drop_questions=False)
+        return
+    held = speech.shown if hold else ""
     bill = _bill_follows(reply, messages)
-    ran_a_tool = bool(reply.tool_calls) or any(m.get("tool_calls") for m in messages)
-    text = speech.finish(bill, turn.nothing_to_refer_to and not ran_a_tool)
+    changed = any(name in gate.CART_MUTATIONS for name, _, _ in gate.tool_results(messages))
+    question_last = turn.nothing_to_refer_to and not reply.tool_calls and not changed
+    text = held + speech.finish(bill, question_last)
     if text:
         yield "token", {"text": text}
     for sentence in speech.dropped:
@@ -228,6 +251,17 @@ def _done(started: float, prompt: int, completion: int, tool_calls: int, answere
     )
 
 
+def _with_next_step(messages: list[Message]) -> list[Message]:
+    body = json.loads(messages[-1]["content"]) | {"next_step": NAMED_DISH_FOUND}
+    return [*messages[:-1], messages[-1] | {"content": json.dumps(body, ensure_ascii=False)}]
+
+
+def _bill_instead(listed: str) -> list[Message]:
+    note = f"[Note from the app, not the user] Your last reply was not shown. {NAMED_DISH_FOUND}"
+    said = [{"role": "assistant", "content": listed}] if listed.strip() else []
+    return [*said, {"role": "user", "content": note}]
+
+
 def _remind_amount(turn: Turn, bill: dict[str, Any], messages: list[Message]) -> list[Event]:
     text = AMOUNT_REMINDER.format(total=bill["total"])
     messages.append({"role": "user", "content": turn.user_message})
@@ -251,11 +285,15 @@ async def run_turn(
     messages.append({"role": "user", "content": turn.user_message})
     prompt_tokens = completion_tokens = tool_calls = 0
     answered = False
+    retry: list[Message] = []
     for _ in range(settings.agent_max_steps):
         reply = Reply()
+        dish_found = named_dish_found(turn.user_message, messages)
+        said = _with_next_step(messages) + retry if dish_found else messages
+        hold = dish_found and not retry
         try:
             async for event in _speak(
-                llm, turn, system + turn.history + messages, tools, reply, messages
+                llm, turn, system + turn.history + said, tools, reply, messages, hold
             ):
                 yield event
         except APIError as err:
@@ -266,6 +304,10 @@ async def run_turn(
             return
         prompt_tokens += reply.prompt_tokens
         completion_tokens += reply.completion_tokens
+        if hold and not reply.tool_calls:
+            log.warning("options instead of a bill, asking again: %s", reply.text)
+            retry = _bill_instead(reply.text)
+            continue
         bill_ready = not reply.tool_calls and _bill_follows(reply, messages)
         if not reply.tool_calls and not reply.text.strip() and not bill_ready:
             log.warning("empty LLM reply, finish_reason=%s", reply.finish_reason)

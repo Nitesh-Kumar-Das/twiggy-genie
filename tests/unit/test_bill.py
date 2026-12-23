@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.agent.bill import OVER_BUDGET, Speech, bill_text, missing_note
+from app.agent.bill import OVER_BUDGET, Speech, bill_text, missing_note, named_dish_found
 
 PREVIEW = {
     "lines": [
@@ -85,20 +85,34 @@ def test_dropped_sentences_are_remembered_in_order() -> None:
 
 
 @pytest.mark.parametrize("size", [1, 7, 500])
-def test_a_reply_can_end_at_its_first_question(size) -> None:
-    text = "Hello! Which dish do you want two of? I can show menus.\nOr a drink? Let me know!"
+@pytest.mark.parametrize(
+    ("text", "shown", "dropped"),
+    [
+        (
+            "Hello! Which dish do you want two of? I can show menus. Or a drink? Tell me!",
+            "Hello! I can show menus. Tell me! Which dish do you want two of?",
+            ["Or a drink?"],
+        ),
+        (
+            "Two of what?\n\nPopular places:\n* Dosa Hub\n* Biryani Co\n",
+            "Popular places:\n* Dosa Hub\n* Biryani Co\n\nTwo of what?",
+            [],
+        ),
+        ("آپ کیا چاہیں گے؟ Dosa Hub is open.", "Dosa Hub is open. آپ کیا چاہیں گے؟", []),
+        ("Two of what?", "Two of what?", []),
+        ("Hello! Tell me what you want.", "Hello! Tell me what you want.", []),
+    ],
+)
+def test_the_first_question_moves_to_the_end(size, text, shown, dropped) -> None:
     speech = Speech()
     pieces = [speech.feed(text[i : i + size]) for i in range(0, len(text), size)]
-    pieces.append(speech.finish(drop_questions=False, first_question_only=True))
-    assert "".join(pieces) == speech.shown == "Hello! Which dish do you want two of?"
-    assert speech.dropped == ["I can show menus.", "Or a drink?", "Let me know!"]
+    pieces.append(speech.finish(drop_questions=False, question_last=True))
+    assert "".join(pieces) == speech.shown == shown
+    assert speech.dropped == dropped
 
 
-def test_a_reply_without_a_question_is_not_cut() -> None:
-    speech = Speech()
-    shown = speech.feed("Hello! Tell me what you want.")
-    assert shown + speech.finish(False, True) == "Hello! Tell me what you want."
-    assert speech.dropped == []
+def test_an_arabic_question_mark_is_a_question_next_to_a_bill() -> None:
+    assert spoken("Dosa it is. آرڈر کروں؟ ", 500, drop=True)[1] == "Dosa it is. "
 
 
 def tool(name: str, args: dict, body: dict, call_id: str = "c1") -> list[dict]:
@@ -114,24 +128,14 @@ def search(args: dict, results: int = 0, hidden: tuple[str, ...] = ()) -> list[d
     return tool("search_restaurants", args, {"results": [{}] * results, "hidden_matches": reasons})
 
 
-BILL_HAS = "so this bill has Masala Dosa, Filter Coffee."
-
-
-def test_missing_note_names_what_was_not_found_and_what_was_picked() -> None:
+def test_missing_note_names_the_search_that_found_nothing() -> None:
     turn = search({"query": "paneer dosa"}) + search({"query": "dosa"}, results=2)
-    assert missing_note([], turn, PREVIEW) == f'I couldn\'t find "paneer dosa", {BILL_HAS}'
+    assert missing_note([], turn, PREVIEW) == 'No exact match for "paneer dosa".'
 
 
-def test_missing_note_says_when_the_profile_hid_it() -> None:
-    turn = search({"query": "egg curry"}, hidden=("contains egg", "not veg"))
-    assert missing_note([], turn, PREVIEW) == (
-        f'"egg curry" doesn\'t fit your profile (contains egg, not veg), {BILL_HAS}'
-    )
-
-
-def test_missing_note_uses_the_cuisine_when_there_was_no_query() -> None:
-    turn = search({"cuisine": "Chinese"})
-    assert missing_note([], turn, PREVIEW).startswith('I couldn\'t find "Chinese"')
+def test_missing_note_lists_every_failed_search_once() -> None:
+    turn = search({"query": "idli"}) + search({"cuisine": "Chinese"}) + search({"query": "Idli"})
+    assert missing_note([], turn, PREVIEW) == 'No exact match for "Chinese", "Idli".'
 
 
 def test_missing_note_remembers_a_failed_search_from_the_turn_before() -> None:
@@ -145,12 +149,78 @@ def test_missing_note_forgets_searches_from_before_the_last_bill() -> None:
     assert missing_note(history, [], PREVIEW) == ""
 
 
-def test_missing_note_ignores_what_was_found_later_or_is_on_the_bill() -> None:
+def billed(*names: str) -> dict:
+    return PREVIEW | {"lines": [{"name": n, "quantity": 1, "line_total": 1} for n in names]}
+
+
+@pytest.mark.parametrize(
+    ("query", "names"),
+    [
+        ("kadai paneer and jeera rice", ["Kadai Paneer (Regular)", "Jeera Rice (Large)"]),
+        ("kadai paneer aur jeera rice", ["Jeera Rice", "Kadai Paneer"]),
+        ("two masala dosas", ["Masala Dosa"]),
+        ("and", ["Masala Dosa"]),
+    ],
+)
+def test_missing_note_is_hidden_when_the_bill_has_every_word(query, names) -> None:
+    assert missing_note([], search({"query": query}), billed(*names)) == ""
+
+
+@pytest.mark.parametrize(
+    ("query", "names"),
+    [
+        ("paneer biryani", ["Veg Dum Biryani"]),
+        ("kadai paneer and jeera rice", ["Kadai Paneer"]),
+    ],
+)
+def test_missing_note_is_shown_when_a_word_is_not_on_the_bill(query, names) -> None:
+    note = missing_note([], search({"query": query}), billed(*names))
+    assert note == f'No exact match for "{query}".'
+
+
+def test_missing_note_ignores_what_was_found_later() -> None:
     retried = search({"query": "Idli", "max_price": 50}) + search({"query": "idli"}, results=1)
     assert missing_note([], retried, PREVIEW) == ""
-    assert missing_note([], search({"query": "masala dosa", "max_eta_minutes": 5}), PREVIEW) == ""
 
 
 def test_missing_note_ignores_failed_or_unnamed_searches() -> None:
     failed = tool("search_restaurants", {"query": "idli"}, {"error": {"code": "X"}})
     assert missing_note([], failed + search({"max_price": 50}), PREVIEW) == ""
+
+
+def found(query: str, *dishes: str, is_open: bool = True) -> list[dict]:
+    top = [{"name": name} for name in dishes]
+    body = {"results": [{"is_open": is_open, "top_dishes": top}], "hidden_matches": []}
+    return tool("search_restaurants", {"query": query}, body)
+
+
+@pytest.mark.parametrize(
+    ("said", "query", "dish"),
+    [
+        ("10 veg thalis for the office", "veg thali", "Royal Veg Thali"),
+        ("masala dosa chahiye", "masala dosa", "Masala Dosa"),
+    ],
+)
+def test_a_named_dish_that_the_search_found_is_ready_to_add(said, query, dish) -> None:
+    assert named_dish_found(said, found(query, dish))
+
+
+@pytest.mark.parametrize(
+    ("said", "messages"),
+    [
+        ("is the masala dosa spicy?", found("masala dosa", "Masala Dosa")),
+        ("anything is fine, you choose", found("masala dosa", "Masala Dosa")),
+        ("order from Dosa Hub", found("dosa hub", "Masala Dosa")),
+        ("masala dosa", found("masala dosa", "Masala Dosa", is_open=False)),
+        ("masala dosa", search({"query": "masala dosa"})),
+        ("paneer dosa", search({"query": "paneer dosa"}) + found("dosa", "Masala Dosa")),
+        ("masala dosa", found("masala dosa", "Masala Dosa") + tool("add_to_cart", {}, {})),
+        (
+            "masala dosa",
+            found("masala dosa", "Masala Dosa") + tool("add_to_cart", {}, {"error": {}}, "c2"),
+        ),
+        ("masala dosa", []),
+    ],
+)
+def test_otherwise_genie_may_answer_without_a_bill(said, messages) -> None:
+    assert not named_dish_found(said, messages)

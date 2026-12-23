@@ -8,6 +8,7 @@ from app.agent.gate import (
     amount_due,
     check_place,
     confirmation_kind,
+    means_everything,
 )
 
 PREVIEW_ID = "11111111-1111-1111-1111-111111111111"
@@ -295,3 +296,56 @@ def test_I11_a_wrong_or_lone_amount_never_orders_a_small_bill(text: str) -> None
 
 def test_I11_the_right_amount_with_a_yes_orders_a_small_bill() -> None:
     assert allows_place(previewed(), [], "yes 343", False, PLACE)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "clear my cart",
+        "Please empty the cart.",
+        "clear everything",
+        "remove everything",
+        "remove all of them",
+        "delete all items please",
+        "sab hata do",
+        "sab kuch hatao",
+        "cart khali karo",
+        "poora cart clear kar do",
+        "start over",
+        "let's start again",
+        "clear the cart and get me a dosa",
+        "everything",
+        "सब हटा दो",
+    ],
+)
+def test_clear_cart_wording_that_means_everything(text: str) -> None:
+    assert means_everything(text, 3)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "remove it",
+        "remove that",
+        "hata do",
+        "isko hata do",
+        "remove the dosa from my cart",
+        "remove all the paneer dishes",
+        "sab paneer hata do",
+        "clear everything except the dosa",
+        "remove everything but the rice",
+        "don't clear my cart",
+        "cart mat khali karo",
+        "make it two",
+        "yes",
+        "everything looks good",
+        "both",
+    ],
+)
+def test_clear_cart_wording_that_does_not_mean_everything(text: str) -> None:
+    assert not means_everything(text, 3)
+
+
+@pytest.mark.parametrize("text", ["both", "remove both", "dono hata do"])
+def test_both_means_everything_only_with_two_dishes(text: str) -> None:
+    assert means_everything(text, 2) and not means_everything(text, 3)

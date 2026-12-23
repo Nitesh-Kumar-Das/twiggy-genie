@@ -99,10 +99,7 @@ async def test_I11_a_dropped_question_still_tells_the_user_about_the_substitutio
     events = await chat(client, headers, message="unicorn dosa")
 
     shown = named(events, "preview")[-1]
-    picked = shown["lines"][0]["name"]
-    assert tokens(events).strip() == (
-        f'I couldn\'t find "unicorn dosa", so this bill has {picked}.\n{bill_text(shown)}'
-    )
+    assert tokens(events).strip() == (f'No exact match for "unicorn dosa".\n{bill_text(shown)}')
     assert question in caplog.text
     conversation_id = named(events, "conversation")[0]["conversation_id"]
     history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
