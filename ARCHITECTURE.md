@@ -143,9 +143,9 @@ The model makes the language judgement. Code handles what the server knows for c
 
 ## Two eval failures and what changed
 
-**No bill to confirm.** In the first full eval (22 Dec, `gemini-3.1-flash-lite`), 40 of 56 intents passed. Seven failures
-had one cause: Genie filled the cart or found the dish, then asked "would you like to proceed?"
-without a bill. There was nothing to confirm, so no order followed.
+**No bill to confirm.** In the first full eval (22 Dec, `gemini-3.1-flash-lite`), 40 of 56 intents
+passed. Seven failures had one cause: Genie filled the cart or found the dish, then asked "would
+you like to proceed?" without a bill. There was nothing to confirm, so no order followed.
 
 A stronger prompt alone didn't fix it: the model did the same thing in the next browser test. So the
 fix went into code: when a cart change has no preview after it, the loop runs `preview_order` itself.
