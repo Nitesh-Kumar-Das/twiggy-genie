@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     llm_api_key: str = ""
     llm_model: str = ""
+    llm_fallback_model: str = ""
     llm_price_in_per_mtok: float = Field(default=0.0, ge=0)
     llm_price_out_per_mtok: float = Field(default=0.0, ge=0)
     llm_max_tokens: int = Field(default=800, gt=0)

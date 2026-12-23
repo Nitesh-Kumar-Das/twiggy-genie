@@ -157,6 +157,7 @@ Every setting the app reads. The examples are dummies.
 |---|---|---|---|---|
 | `LLM_API_KEY` | For chat | empty | `changeme` | Key for the model provider, for example from Google AI Studio |
 | `LLM_MODEL` | For chat | empty | `gemini-3.1-flash-lite` | Model that runs Genie |
+| `LLM_FALLBACK_MODEL` | No | empty | `gemini-3.5-flash-lite` | [Backup model](#backup-model) for when the main model reaches its daily limit; empty is off |
 | `LLM_BASE_URL` | No | `https://generativelanguage.googleapis.com/v1beta/openai/` | `https://llm.example/v1/` | OpenAI-compatible endpoint |
 | `LLM_REQUESTS_PER_MINUTE` | No | `0` | `12` | Spaces out model calls to stay under a per-minute limit; `0` is off |
 | `LLM_MAX_TOKENS` | No | `800` | `800` | Longest single model reply, in tokens |
@@ -169,6 +170,23 @@ Every setting the app reads. The examples are dummies.
 | `ENFORCE_OPEN_HOURS` | No | `false` | `false` | `true` also blocks orders outside opening hours |
 | `SIM_SPEED` | No | `10` | `10` | How many times faster than real time a delivery runs |
 | `RAILWAY_GIT_COMMIT_SHA` | No | `dev` | `dev` | Version shown by `/healthz`; Railway sets it |
+
+## Backup model
+
+Genie runs on `LLM_MODEL`. When Google says that model's daily request limit is reached, Genie can
+carry on with a second model, set in `LLM_FALLBACK_MODEL`.
+
+- Empty (the default) turns the backup off.
+- Only a daily limit switches models. Per-minute limits, timeouts and server errors are retried on
+  the same model.
+- The model is chosen at the start of each message. During a reply Genie can switch from the main
+  model to the backup, never back. The main model returns on the first message after midnight
+  Pacific time, when the limit resets.
+- The server remembers a reached limit in memory, so after a restart one request finds it again.
+- The order gate, the guardrails and the tools are the same on both models.
+- The `done` event names the model that answered, or both (`main+backup`) if Genie switched during
+  the reply. `cost_usd` always uses the main model's price.
+- The backup is off in evals, so every score belongs to one model.
 
 ## Things to try
 
@@ -192,7 +210,8 @@ uv run python evals/run_evals.py --help
 ## Known limitations
 
 - **Daily limit:** Genie runs on Google's free tier, which has a daily request limit. When it is
-  used up, chat shows a message and stops until midnight Pacific time. The API and the MCP server
+  used up and no [backup model](#backup-model) is set, chat shows a message and stops until
+  midnight Pacific time. The API and the MCP server
   keep working.
 - **Delivery is simulated:** order status follows a clock. No restaurant or payment is involved,
   and totals have no fees or taxes.

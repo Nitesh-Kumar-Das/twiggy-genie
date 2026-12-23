@@ -233,7 +233,9 @@ def _ending(turn: Turn, messages: list[Message]) -> Event | None:
     return "token", {"text": f"\n\n{text}" if said else text}
 
 
-def _done(started: float, prompt: int, completion: int, tool_calls: int, answered: bool) -> Event:
+def _done(
+    started: float, prompt: int, completion: int, tool_calls: int, answered: bool, model: str
+) -> Event:
     usage = {
         "prompt_tokens": prompt,
         "completion_tokens": completion,
@@ -245,7 +247,7 @@ def _done(started: float, prompt: int, completion: int, tool_calls: int, answere
             "usage": usage,
             "latency_ms": _ms(started),
             "tool_calls": tool_calls,
-            "model": settings.llm_model,
+            "model": model,
             "out_of_steps": not answered,
         },
     )
@@ -278,7 +280,7 @@ async def run_turn(
     if due:
         for event in _remind_amount(turn, due, messages):
             yield event
-        yield _done(started, 0, 0, 0, True)
+        yield _done(started, 0, 0, 0, True, settings.llm_model)
         return
     system = [{"role": "system", "content": SYSTEM_PROMPT}, await _context(mcp, turn)]
     tools = await mcp.openai_tools()
@@ -286,6 +288,7 @@ async def run_turn(
     prompt_tokens = completion_tokens = tool_calls = 0
     answered = False
     retry: list[Message] = []
+    models: list[str] = []
     for _ in range(settings.agent_max_steps):
         reply = Reply()
         dish_found = named_dish_found(turn.user_message, messages)
@@ -304,6 +307,8 @@ async def run_turn(
             return
         prompt_tokens += reply.prompt_tokens
         completion_tokens += reply.completion_tokens
+        if reply.model and reply.model not in models:
+            models.append(reply.model)
         if hold and not reply.tool_calls:
             log.warning("options instead of a bill, asking again: %s", reply.text)
             retry = _bill_instead(reply.text)
@@ -334,4 +339,6 @@ async def run_turn(
     ending = _ending(turn, messages) if answered else None
     if ending:
         yield ending
-    yield _done(started, prompt_tokens, completion_tokens, tool_calls, answered)
+    model = "+".join(models) or settings.llm_model
+    log.info("turn answered by %s", model)
+    yield _done(started, prompt_tokens, completion_tokens, tool_calls, answered, model)
