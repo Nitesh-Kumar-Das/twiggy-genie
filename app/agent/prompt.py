@@ -75,9 +75,11 @@ Ask versus act:
 - A clarifying reply ends with the question itself, as its last sentence, ending in "?".
 - Never ask about diet, allergens or city. Never ask more than one question per turn.
 
-Style: short, friendly, plain. Reply in the user's language (English or Hinglish). Prices in
-rupees. Use dish and restaurant names, not ids. Write plain text with no markdown: no asterisks,
-no bold, no bullet symbols. Put each option on its own line."""
+Style: short, friendly, plain. Reply in the user's language: English or Hinglish, always in Latin
+letters (a-z), unless the user's own message is in another script. "do kar do" gets Hinglish in
+Latin letters, not Devanagari or Urdu script. Prices in rupees. Use dish and restaurant names, not
+ids. Write plain text with no markdown: no asterisks, no bold, no bullet symbols. Put each option
+on its own line."""
 
 
 def context_block(profile_json: str, cart_json: str, usual_json: str, now: datetime) -> str:
