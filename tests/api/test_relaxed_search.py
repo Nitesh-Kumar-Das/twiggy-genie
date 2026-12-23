@@ -13,7 +13,13 @@ async def search(client, headers, query):
 
 
 @pytest.mark.parametrize(
-    "query", ["chicken biryani for two", "best chicken biryani", "chicken biryanis"]
+    "query",
+    [
+        "chicken biryani for two",
+        "chicken biryani for 2",
+        "best chicken biryani",
+        "chicken biryanis",
+    ],
 )
 async def test_everyday_wording_finds_the_same_dish(client, query):
     headers = await token(client, diet="nonveg", city="Hyderabad")
@@ -36,6 +42,14 @@ async def test_jain_food_returns_only_jain_dishes(client):
     assert dishes and all(d["jain_friendly"] for d in dishes)
 
 
-async def test_a_dish_we_do_not_sell_still_finds_nothing(client):
+@pytest.mark.parametrize("query", ["best pizza under 300", "fries"])
+async def test_a_dish_we_do_not_sell_still_finds_nothing(client, query):
     headers = await token(client, diet="veg", city="Bengaluru")
-    assert (await search(client, headers, "best pizza under 300"))["results"] == []
+    assert (await search(client, headers, query))["results"] == []
+
+
+async def test_a_number_of_people_is_not_a_restaurant_number(client):
+    headers = await token(client, diet="nonveg", city="Mumbai")
+    exact = await search(client, headers, "dosa")
+    assert exact["results"]
+    assert await search(client, headers, "dosa for 2") == exact

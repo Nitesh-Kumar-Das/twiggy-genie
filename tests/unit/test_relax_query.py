@@ -15,6 +15,10 @@ from app.models import SearchQuery
         ("vegetarian dinner", None, {"veg_only": True}),
         ("jain food", None, {"jain_only": True}),
         ("ice cream", "ice cream", {}),
+        ("biryani for 2 people", "biryani", {}),
+        ("10 chicken biryanis", "chicken biryani", {}),
+        ("chicken 65", "chicken 65", {}),
+        ("fries", "fries", {}),
     ],
 )
 def test_a_sentence_becomes_a_name_and_filters(typed, query, filters):

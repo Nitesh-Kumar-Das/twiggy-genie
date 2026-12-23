@@ -96,6 +96,7 @@ FILLER_WORDS = frozenset(
     "rupees".split()
 )
 PRICE_LIMIT = re.compile(r"\b(?:under|below|within|upto|up to|less than) (?:rs |inr )?(\d{2,5})\b")
+SERVINGS = re.compile(r"^\d{1,2}\b|\bfor \d{1,2}\b")
 MINUTE_LIMIT = re.compile(r"\b(?:under|below|within|in|less than )?\s*(\d{1,3}) ?min(?:ute)?s?\b")
 
 
@@ -104,11 +105,6 @@ def _tighter(limit: int | None, found: int) -> int:
 
 
 def relax_query(q: SearchQuery) -> SearchQuery:
-    """Read a sentence-like query ("chicken biryanis for two under 300") that matched nothing.
-
-    Only filler words are dropped. Limits become filters, and unknown words stay, so a dish we
-    don't sell still finds nothing.
-    """
     text = " ".join(re.findall(r"\w+", (q.query or "").lower()))
     update: dict[str, object] = {}
     if found := MINUTE_LIMIT.search(text):
@@ -118,7 +114,7 @@ def relax_query(q: SearchQuery) -> SearchQuery:
     if found := PRICE_LIMIT.search(text):
         update["max_price"] = _tighter(q.max_price, int(found[1]))
         text = PRICE_LIMIT.sub(" ", text)
-    words = text.split()
+    words = SERVINGS.sub(" ", text).split()
     if "non" not in words and {"veg", "vegetarian"} & set(words):
         update["veg_only"] = True
         words = [w for w in words if w not in ("veg", "vegetarian")]
@@ -126,5 +122,5 @@ def relax_query(q: SearchQuery) -> SearchQuery:
         update["jain_only"] = True
         words.remove("jain")
     kept = [w for w in words if w not in FILLER_WORDS]
-    kept = [w[:-1] if len(w) > 4 and w.endswith("s") else w for w in kept]
+    kept = [w[:-1] if len(w) > 4 and w[-1] == "s" and w[-3:] != "ies" else w for w in kept]
     return q.model_copy(update=update | {"query": " ".join(kept) or None})
