@@ -10,7 +10,7 @@ from openai import APIError, BadRequestError, RateLimitError
 
 from app import clock
 from app.agent import events, gate
-from app.agent.bill import AMOUNT_REMINDER, Speech, bill_text
+from app.agent.bill import AMOUNT_REMINDER, Speech, bill_text, missing_note
 from app.agent.events import Event
 from app.agent.gate import Message
 from app.agent.llm import Reply, cost_usd
@@ -48,6 +48,8 @@ class Turn:
     pending: str | None
     asked: str | None = None
     bare_blocked: bool = False
+    nothing_to_refer_to: bool = False
+    dropped_from_bill: bool = False
 
 
 def _failure_text(err: APIError) -> str:
@@ -73,6 +75,7 @@ async def _context(mcp: ToolRunner, turn: Turn) -> Message:
     no_tools_yet = not any(message.get("tool_calls") for message in turn.history)
     if no_tools_yet and turn.usual == "none" and cart_ok and not json.loads(cart)["lines"]:
         content += f"\n\n{NOTHING_TO_REFER_TO}"
+        turn.nothing_to_refer_to = True
     return {"role": "system", "content": content}
 
 
@@ -166,6 +169,7 @@ def _bill_follows(reply: Reply, messages: list[Message]) -> bool:
 
 async def _speak(
     llm: ChatModel,
+    turn: Turn,
     request: list[Message],
     tools: list[dict[str, Any]],
     reply: Reply,
@@ -176,9 +180,14 @@ async def _speak(
         text = speech.feed(chunk)
         if text:
             yield "token", {"text": text}
-    text = speech.finish(_bill_follows(reply, messages))
+    bill = _bill_follows(reply, messages)
+    ran_a_tool = bool(reply.tool_calls) or any(m.get("tool_calls") for m in messages)
+    text = speech.finish(bill, turn.nothing_to_refer_to and not ran_a_tool)
     if text:
         yield "token", {"text": text}
+    for sentence in speech.dropped:
+        log.warning("dropped from the reply: %s", sentence)
+    turn.dropped_from_bill = turn.dropped_from_bill or (bill and bool(speech.dropped))
     reply.text = speech.shown
 
 
@@ -186,6 +195,8 @@ def _ending(turn: Turn, messages: list[Message]) -> Event | None:
     preview = gate.latest_preview(messages)
     if preview:
         text, turn.asked = bill_text(preview), preview["confirmation_id"]
+        note = missing_note(turn.history, messages, preview) if turn.dropped_from_bill else ""
+        text = f"{note}\n{text}" if note else text
     elif turn.bare_blocked and gate.standing_preview(turn.history, messages):
         text = HOW_TO_ORDER
     else:
@@ -244,7 +255,7 @@ async def run_turn(
         reply = Reply()
         try:
             async for event in _speak(
-                llm, system + turn.history + messages, tools, reply, messages
+                llm, turn, system + turn.history + messages, tools, reply, messages
             ):
                 yield event
         except APIError as err:

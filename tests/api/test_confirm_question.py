@@ -83,6 +83,42 @@ async def test_I11_a_question_with_the_bill_is_not_shown_and_yes_orders(client, 
     assert named(events, "order") and await order_count(client, headers) == 1
 
 
+async def test_I11_a_dropped_question_still_tells_the_user_about_the_substitution(
+    client, script, caplog
+) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    question = "Unicorn dosa isn't available, so I picked masala dosa, is that okay?"
+    script(
+        [
+            use(("search_restaurants", {"query": "unicorn dosa"})),
+            use(("add_to_cart", {"dish_id": "D0001"})),
+            say(question),
+        ]
+    )
+
+    events = await chat(client, headers, message="unicorn dosa")
+
+    shown = named(events, "preview")[-1]
+    picked = shown["lines"][0]["name"]
+    assert tokens(events).strip() == (
+        f'I couldn\'t find "unicorn dosa", so this bill has {picked}.\n{bill_text(shown)}'
+    )
+    assert question in caplog.text
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+    history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
+    assert history[-1]["content"] == tokens(events).strip()
+
+
+async def test_I11_no_note_when_nothing_was_dropped(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    search = ("search_restaurants", {"query": "unicorn dosa"})
+    script([use(search), use(("add_to_cart", {"dish_id": "D0001"})), previewing()])
+
+    events = await chat(client, headers, message="unicorn dosa")
+
+    assert tokens(events) == bill_text(named(events, "preview")[-1])
+
+
 async def test_I11_a_reply_after_the_apps_own_preview_ends_with_the_bill(client, script) -> None:
     headers = await eval_headers(client, diet="veg", city="Bengaluru")
     add = ("add_to_cart", {"dish_id": "D0001"})

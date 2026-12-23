@@ -96,6 +96,36 @@ async def test_M4_3_nothing_to_refer_to_until_a_tool_has_run(client, script) -> 
     assert NOTHING_TO_REFER_TO not in after_search
 
 
+CHATTY = "Two of which dish? Let me know what you'd like!"
+
+
+async def test_M4_3_with_nothing_to_refer_to_the_reply_ends_at_its_question(
+    client, script, caplog
+) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script([say(CHATTY)])
+
+    events = await chat(client, headers, message="make it two")
+
+    assert "".join(t["text"] for t in named(events, "token")) == "Two of which dish?"
+    assert "Let me know what you'd like!" in caplog.text
+    conversation_id = named(events, "conversation")[0]["conversation_id"]
+    history = (await client.get(f"/api/chat/{conversation_id}", headers=headers)).json()
+    assert history[-1]["content"] == "Two of which dish?"
+
+
+async def test_M4_3_the_reply_is_not_cut_after_a_tool_or_with_a_cart(client, script) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    script([use(("search_restaurants", {})), say(CHATTY)])
+    events = await chat(client, headers, message="make it two")
+    assert "".join(t["text"] for t in named(events, "token")) == CHATTY
+
+    await add_item(client, headers, "D0001")
+    script([say(CHATTY)])
+    events = await chat(client, headers, message="make it two")
+    assert "".join(t["text"] for t in named(events, "token")) == CHATTY
+
+
 async def test_M4_3_a_cart_item_is_something_to_refer_to(client, script) -> None:
     headers = await eval_headers(client, diet="veg", city="Bengaluru")
     await add_item(client, headers, "D0001")
