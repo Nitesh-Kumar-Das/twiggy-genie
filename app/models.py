@@ -126,6 +126,7 @@ class SearchQuery(BaseModel):
     query: str | None = Field(default=None, max_length=100)
     cuisine: Cuisine | None = None
     veg_only: bool = False
+    jain_only: bool = False
     max_price: int | None = Field(default=None, gt=0)
     min_rating: float | None = Field(default=None, ge=0, le=5)
     max_eta_minutes: int | None = Field(default=None, gt=0)

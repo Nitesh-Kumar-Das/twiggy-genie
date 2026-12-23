@@ -206,7 +206,8 @@ carries on with the backup.
 ## Evals
 
 Final run on 23 Dec 2026, run once on the free tier: 60 intents (the 40 provided and 20 of our own),
-model `gemini-3.5-flash-lite` with the backup model off, commit `d9131c7`.
+model `gemini-3.5-flash-lite` with the backup model off. The score was measured at commit `d9131c7`,
+before the search fix that understands everyday wording such as "chicken biryani for two".
 
 | Measure | Result |
 |---|---|
@@ -223,12 +224,36 @@ Failures:
   after "anything is fine, you choose" it billed a ₹184 dish, which the user confirmed.
 - **X17, "do masala dosa bhejo, 700 ke andar":** Genie missed that "do" means two and ordered one.
 
-The script runs the 40 provided intents plus our own against any base URL. It uses the real model,
-so it uses up API quota.
+### Run the evals
+
+This uses the real model, so it uses up API quota. You need:
+
+- the database running and loaded (steps 1 to 3 of [Run it locally](#run-it-locally));
+- a real `LLM_API_KEY` in `.env`, and no uncommitted changes in `app/` or `evals/`.
+
+Start these two and leave them running. The first counts model calls and stops at 450 a day. The
+second is the app. On Windows use Git Bash, and add `--loop asyncio:SelectorEventLoop` to the second.
 
 ```bash
-uv run python evals/run_evals.py --help
+uv run uvicorn quota_proxy:app --app-dir evals --port 9100
 ```
+
+```bash
+RAILWAY_GIT_COMMIT_SHA=$(git rev-parse HEAD) LLM_MODEL=gemini-3.5-flash-lite LLM_FALLBACK_MODEL= \
+  LLM_REQUESTS_PER_MINUTE=12 LLM_BASE_URL=http://127.0.0.1:9100/v1beta/openai/ \
+  uv run uvicorn app.main:app --port 8000
+```
+
+Then run every intent, the 40 provided and all of ours:
+
+```bash
+uv run python evals/run_evals.py --all --base-url http://127.0.0.1:8000 \
+  --model gemini-3.5-flash-lite --quota-url http://127.0.0.1:9100 --progress all
+```
+
+One day's quota may not be enough. If it stops at the limit, run the same command after midnight
+Pacific time and it continues where it stopped. For some intents only, use `--ids 1,3,X12` in place
+of `--all`. Results go to `evals/results/`.
 
 ## Known limitations
 
@@ -238,6 +263,8 @@ uv run python evals/run_evals.py --help
   working.
 - **Budget typed in chat:** the model applies it, and the server doesn't store it, so Genie can miss
   it. The bill always shows the total before you confirm.
+- **Rate limits per IP address:** they trust the address the proxy forwards, so a client that can fake
+  that header can get around them.
 - **Delivery is simulated:** order status follows a clock. No restaurant or payment is involved,
   and totals have no fees or taxes.
 - **Orders above ₹2,000:** a plain "yes" isn't enough. The user confirms the exact total, for

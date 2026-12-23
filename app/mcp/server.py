@@ -73,7 +73,14 @@ def _profile(user: Profile) -> ProfileOut:
     "Next: get_menu or add_to_cart (closed restaurants are refused there).",
 )
 async def search_restaurants(
-    query: Annotated[str | None, Field(max_length=100)] = None,
+    query: Annotated[
+        str | None,
+        Field(
+            max_length=100,
+            description="A dish, cuisine or restaurant name only, for example 'masala dosa'. Put "
+            "price, time and spice limits in their own fields.",
+        ),
+    ] = None,
     cuisine: Cuisine | None = None,
     veg_only: bool = False,
     max_price: Annotated[int | None, Field(gt=0)] = None,

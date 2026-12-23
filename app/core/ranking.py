@@ -77,6 +77,7 @@ def matches_request(
         q.query is None
         or has_all_words(q.query, d.name if dish_query else f"{r.name} {r.cuisine}"),
         not q.veg_only or d.veg_type == "veg",
+        not q.jain_only or d.jain_friendly,
         q.max_price is None or d.price <= q.max_price,
         q.max_eta_minutes is None or eta_minutes <= q.max_eta_minutes,
         q.min_spice is None or d.spice_level >= q.min_spice,
