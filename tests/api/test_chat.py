@@ -203,6 +203,19 @@ async def test_a_named_dish_is_billed_in_the_same_turn_instead_of_listed(client,
     assert NAMED_DISH_FOUND not in str(later.seen[0])
 
 
+async def test_a_plain_text_tool_error_after_the_search_does_not_end_the_chat(
+    client, script
+) -> None:
+    headers = await eval_headers(client, diet="veg", city="Bengaluru")
+    bad_menu = use(("get_menu", {"restaurant_id": "nope"}))
+    add = use(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}))
+    script([SEARCH_DOSA, bad_menu, add])
+
+    events = await chat(client, headers, message="masala dosa")
+
+    assert not named(events, "error") and named(events, "preview")
+
+
 async def test_a_second_listing_is_shown_so_the_turn_always_ends(client, script) -> None:
     headers = await eval_headers(client, diet="veg", city="Bengaluru")
     llm = script([SEARCH_DOSA, say(OPTIONS), say(OPTIONS)])

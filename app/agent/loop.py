@@ -254,8 +254,8 @@ def _done(
 
 
 def _with_next_step(messages: list[Message]) -> list[Message]:
-    body = json.loads(messages[-1]["content"]) | {"next_step": NAMED_DISH_FOUND}
-    return [*messages[:-1], messages[-1] | {"content": json.dumps(body, ensure_ascii=False)}]
+    content = f"{messages[-1]['content']}\n\nNext step: {NAMED_DISH_FOUND}"
+    return [*messages[:-1], messages[-1] | {"content": content}]
 
 
 def _bill_instead(listed: str) -> list[Message]:
