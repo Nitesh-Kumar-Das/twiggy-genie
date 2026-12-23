@@ -216,10 +216,12 @@ uv run python evals/run_evals.py --help
 
 ## Known limitations
 
-- **Daily limit:** Genie runs on Google's free tier, which has a daily request limit. When it is
-  used up and no [backup model](#backup-model) is set, chat shows a message and stops until
-  midnight Pacific time. The API and the MCP server
-  keep working.
+- **Daily limit:** Genie runs on Google's free tier, which has a daily request limit per model. When
+  the main model's limit is used up, Genie uses the [backup model](#backup-model). When both are used
+  up, chat shows a message and stops until midnight Pacific time. The API and the MCP server keep
+  working.
+- **Budget typed in chat:** the model applies it, and the server doesn't store it, so Genie can miss
+  it. The bill always shows the total before you confirm.
 - **Delivery is simulated:** order status follows a clock. No restaurant or payment is involved,
   and totals have no fees or taxes.
 - **Orders above ₹2,000:** a plain "yes" isn't enough. The user confirms the exact total, for
