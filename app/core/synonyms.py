@@ -87,3 +87,44 @@ def read_query_words(q: SearchQuery) -> SearchQuery:
         return q
     update = {"query": " ".join(kept) or None, "min_spice": min_spice, "max_spice": max_spice}
     return q.model_copy(update=update)
+
+
+FILLER_WORDS = frozenset(
+    "a an the and or with for of in from at to i me my we us want need get order some any please "
+    "best good nice food foods dish dishes meal meals lunch dinner breakfast snack snacks item "
+    "items option options restaurant restaurants place places near nearby people person rs inr "
+    "rupees".split()
+)
+PRICE_LIMIT = re.compile(r"\b(?:under|below|within|upto|up to|less than) (?:rs |inr )?(\d{2,5})\b")
+MINUTE_LIMIT = re.compile(r"\b(?:under|below|within|in|less than )?\s*(\d{1,3}) ?min(?:ute)?s?\b")
+
+
+def _tighter(limit: int | None, found: int) -> int:
+    return found if limit is None else min(limit, found)
+
+
+def relax_query(q: SearchQuery) -> SearchQuery:
+    """Read a sentence-like query ("chicken biryanis for two under 300") that matched nothing.
+
+    Only filler words are dropped. Limits become filters, and unknown words stay, so a dish we
+    don't sell still finds nothing.
+    """
+    text = " ".join(re.findall(r"\w+", (q.query or "").lower()))
+    update: dict[str, object] = {}
+    if found := MINUTE_LIMIT.search(text):
+        if int(found[1]) > 0:
+            update["max_eta_minutes"] = _tighter(q.max_eta_minutes, int(found[1]))
+        text = MINUTE_LIMIT.sub(" ", text)
+    if found := PRICE_LIMIT.search(text):
+        update["max_price"] = _tighter(q.max_price, int(found[1]))
+        text = PRICE_LIMIT.sub(" ", text)
+    words = text.split()
+    if "non" not in words and {"veg", "vegetarian"} & set(words):
+        update["veg_only"] = True
+        words = [w for w in words if w not in ("veg", "vegetarian")]
+    if "jain" in words:
+        update["jain_only"] = True
+        words.remove("jain")
+    kept = [w for w in words if w not in FILLER_WORDS]
+    kept = [w[:-1] if len(w) > 4 and w.endswith("s") else w for w in kept]
+    return q.model_copy(update=update | {"query": " ".join(kept) or None})
