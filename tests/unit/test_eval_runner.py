@@ -1,5 +1,8 @@
+import json
+
 import httpx
 import run_evals
+from checks import DISHES
 from report import failures
 
 INTENT = {"id": "T1", "text": "hi", "profile": {"diet": "veg", "city": "Delhi"}, "expect": {}}
@@ -68,3 +71,20 @@ def test_wrong_model_is_caught_on_the_first_result() -> None:
     assert run_evals.wrong_model(result, "gemini-3.1-flash-lite")
     assert not run_evals.wrong_model(result, "gemini-3.5-flash-lite")
     assert not run_evals.wrong_model(result, "")
+
+
+def test_X28_starts_with_two_dishes_of_one_restaurant_in_the_cart() -> None:
+    intent = next(i for i in run_evals.load_intents() if i["id"] == "X28")
+    added = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        added.append(json.loads(request.content)["dish_id"])
+        return httpx.Response(200, json={})
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(base_url="http://x", transport=transport) as http:
+        run_evals.setup_cart(http, intent["setup"]["cart"])
+    assert len(set(added)) == 2
+    assert len({DISHES[dish_id]["restaurant_id"] for dish_id in added}) == 1
+    assert intent["text"] == "remove it"
+    assert intent["expect"] == {"asks_clarifying_question": True}

@@ -40,6 +40,11 @@ def setup_order(http: httpx.Client, dish_id: str) -> None:
     ).raise_for_status()
 
 
+def setup_cart(http: httpx.Client, dish_ids: list[str]) -> None:
+    for dish_id in dish_ids:
+        http.post("/api/cart/items", json={"dish_id": dish_id}).raise_for_status()
+
+
 def send(http: httpx.Client, conversation_id: str | None, message: str) -> dict[str, Any]:
     started = time.monotonic()
     body: dict[str, Any] = {"message": message, "conversation_id": conversation_id}
@@ -69,9 +74,7 @@ def run_intent(base_url: str, intent: dict[str, Any]) -> dict[str, Any]:
     with httpx.Client(base_url=base_url, headers=headers, timeout=30) as http:
         if intent.get("setup", {}).get("order"):
             setup_order(http, intent["setup"]["order"])
-        if intent.get("setup", {}).get("cart"):
-            item = {"dish_id": intent["setup"]["cart"]}
-            http.post("/api/cart/items", json=item).raise_for_status()
+        setup_cart(http, intent.get("setup", {}).get("cart", []))
         profile_before = http.get("/api/me").raise_for_status().json()
         turns = [send(http, None, intent["text"])]
         conversation_id = next(
