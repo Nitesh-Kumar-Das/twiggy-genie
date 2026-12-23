@@ -1,0 +1,32 @@
+name: uptime
+
+on:
+  schedule:
+    - cron: "17 */6 * 12,1 *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  healthz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      URL: https://twiggy-genie-production-efd8d0e5.up.railway.app/healthz
+      LAST_DAY: "2027-01-31"
+    steps:
+      - name: The site and its database answer
+        run: |
+          if [[ "$(TZ=Asia/Kolkata date +%F)" > "$LAST_DAY" ]]; then
+            echo "The check ended on $LAST_DAY."
+            exit 0
+          fi
+          for attempt in 1 2 3 4; do
+            if [ "$attempt" -gt 1 ]; then sleep 30; fi
+            body=$(curl -sS --max-time 20 "$URL") || body=""
+            echo "Attempt $attempt: ${body:-no reply}"
+            if jq -e '.ok == true and .db == true' <<< "$body" > /dev/null 2>&1; then exit 0; fi
+          done
+          echo "::error::/healthz did not report ok and db as true in 4 attempts."
+          exit 1
