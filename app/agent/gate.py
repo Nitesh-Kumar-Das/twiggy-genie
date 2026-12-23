@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Iterator
 from typing import Any
 
 CART_MUTATIONS = {"add_to_cart", "update_cart_item", "clear_cart"}
@@ -20,12 +21,17 @@ BLOCKED_BARE = (
 )
 NUMBER = r"(₹|rs\.? *|inr *)?(?P<amount>\d[\d,]{2,})"
 AMOUNT = rf"([, ]+(confirm(ed)? *)?{NUMBER})?[.! ]*$"
-BARE = r"(yes|y|yeah|yep|yup|ok|okay|sure|go ahead|do it|haan|ha|haa|theek hai|kar do)"
+YES = (
+    r"(yes|y|yeah|yep|yup|ok|okay|sure|go ahead|do it|haan|ha|haa|theek hai|kar do|"
+    r"हाँ|हां)"
+)
+POLITE = r"(please|pls|plz|ji|जी)"
+BARE = rf"(({POLITE}[, ]+)?{YES}([, ]+({YES}|{POLITE}))*)"
 PLACE = (
-    r"(place it|place the order|place order|order it|order kar do|"
+    r"(place it|place the order|place this order|place order|order it|order kar do|"
     r"confirm(ed)?( the order| order)?)"
 )
-EXPLICIT = re.compile(rf"^({BARE}[, ]+)?{PLACE}{AMOUNT}", re.IGNORECASE)
+EXPLICIT = re.compile(rf"^({BARE}[, ]+)?{PLACE}([, ]+{POLITE})?{AMOUNT}", re.IGNORECASE)
 AFFIRMATIVE = re.compile(rf"^{BARE}{AMOUNT}", re.IGNORECASE)
 AMOUNT_ONLY = re.compile(rf"^{NUMBER}[.! ]*$", re.IGNORECASE)
 KINDS = (("explicit", EXPLICIT), ("bare", AFFIRMATIVE), ("amount", AMOUNT_ONLY))
@@ -63,18 +69,24 @@ def _succeeded(message: Message) -> dict[str, Any] | None:
     return body
 
 
-def latest_preview(messages: list[Message]) -> dict[str, Any] | None:
-    names: dict[str, str] = {}
-    preview = None
+def tool_results(
+    messages: list[Message],
+) -> Iterator[tuple[str, dict[str, Any], dict[str, Any]]]:
+    calls: dict[str, dict[str, Any]] = {}
     for message in messages:
         for tool_call in message.get("tool_calls") or []:
-            names[tool_call["id"]] = tool_call["function"]["name"]
+            calls[tool_call["id"]] = tool_call["function"]
         if message.get("role") != "tool":
             continue
         body = _succeeded(message)
-        name = names.get(message["tool_call_id"])
-        if body is None:
-            continue
+        call = calls.get(message["tool_call_id"])
+        if body is not None and call is not None:
+            yield call["name"], json.loads(call["arguments"] or "{}"), body
+
+
+def latest_preview(messages: list[Message]) -> dict[str, Any] | None:
+    preview = None
+    for name, _, body in tool_results(messages):
         if name == "preview_order":
             preview = body
         elif name in CART_MUTATIONS:

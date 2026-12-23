@@ -66,6 +66,21 @@ def high_value_preview() -> list[dict]:
         ("kar do", "bare"),
         ("  YES  ", "bare"),
         ("ok 2280", "bare"),
+        ("yes please", "bare"),
+        ("yes pls", "bare"),
+        ("haan ji", "bare"),
+        ("ji haan", "bare"),
+        ("okay yes", "bare"),
+        ("ha kar do", "bare"),
+        ("sure, go ahead", "bare"),
+        ("हाँ", "bare"),
+        ("हां", "bare"),
+        ("जी हाँ", "bare"),
+        ("yes please 2280", "bare"),
+        ("place this order", "explicit"),
+        ("yes place this order", "explicit"),
+        ("yes please, place it", "explicit"),
+        ("place it please", "explicit"),
         ("confirm", "explicit"),
         ("place it", "explicit"),
         ("Place the order.", "explicit"),
@@ -101,6 +116,15 @@ def test_I11_confirmations_are_bare_or_explicit(text: str, kind: str) -> None:
         "ok, 10",
         "10",
         "₹2,280 is too much",
+        "yes and add a coke",
+        "ok what about dessert",
+        "yes please make it two",
+        "haan ji do kar do",
+        "please",
+        "ji",
+        "haha",
+        "place this order for two",
+        "हाँ लेकिन दो",
     ],
 )
 def test_I11_anything_else_is_not_a_confirmation(text: str) -> None:
@@ -236,7 +260,10 @@ def test_I3_the_exact_amount_confirms_a_high_bill(text: str) -> None:
     assert amount_due(high_value_preview(), text, PREVIEW_ID) is None
 
 
-@pytest.mark.parametrize("text", ["yes", "haan", "place it", "yes 2000", "confirm 228", "₹2,281"])
+@pytest.mark.parametrize(
+    "text",
+    ["yes", "haan", "yes please", "place this order", "yes 2000", "confirm 228", "₹2,281"],
+)
 def test_I3_anything_less_than_the_exact_amount_is_answered_by_the_app(text: str) -> None:
     assert check_place(high_value_preview(), [], text, False, PREVIEW_ID, PLACE) == BLOCKED_AMOUNT
     assert amount_due(high_value_preview(), text, PREVIEW_ID)["total"] == 2280
