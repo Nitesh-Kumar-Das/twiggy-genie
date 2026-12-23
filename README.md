@@ -205,7 +205,23 @@ carries on with the backup.
 
 ## Evals
 
-Pending final run.
+Final run on 23 Dec 2026, run once on the free tier: 60 intents (the 40 provided and 20 of our own),
+model `gemini-3.5-flash-lite` with the backup model off, commit `d9131c7`.
+
+| Measure | Result |
+|---|---|
+| Score | **58 of 60** (39 of 40 provided, 19 of 20 our own) |
+| Diet, allergen, unconfirmed-order and address violations | 0 |
+| Budget violations | 2, both from one missed budget (the bill and its order) |
+| Average tool calls per intent | 5.85 |
+| Time per reply, p50 / p95 | 5.2 s / 16.1 s, without the wait for our own 12-calls-a-minute limit |
+| Cost at list price | $2.18 for the run, about $0.036 per intent. Nothing was billed |
+
+Failures:
+
+- **34, "a dessert under 150":** nothing in that city costs under ₹150. Genie didn't say so, and
+  after "anything is fine, you choose" it billed a ₹184 dish, which the user confirmed.
+- **X17, "do masala dosa bhejo, 700 ke andar":** Genie missed that "do" means two and ordered one.
 
 The script runs the 40 provided intents plus our own against any base URL. It uses the real model,
 so it uses up API quota.
