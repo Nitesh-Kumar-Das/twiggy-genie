@@ -48,8 +48,29 @@ async def test_a_dish_we_do_not_sell_still_finds_nothing(client, query):
     assert (await search(client, headers, query))["results"] == []
 
 
-async def test_a_number_of_people_is_not_a_restaurant_number(client):
+@pytest.mark.parametrize(
+    ("query", "same_as"),
+    [
+        ("dosa for 2", {"query": "dosa"}),
+        ("2 masala dosa", {"query": "masala dosa"}),
+        ("dosa under 300 for 4", {"query": "dosa", "max_price": 300}),
+    ],
+)
+async def test_a_number_of_people_is_not_a_restaurant_number(client, query, same_as):
     headers = await token(client, diet="nonveg", city="Mumbai")
-    exact = await search(client, headers, "dosa")
+    exact = (await client.get("/api/restaurants", params=same_as, headers=headers)).json()
     assert exact["results"]
-    assert await search(client, headers, "dosa for 2") == exact
+    assert await search(client, headers, query) == exact
+
+
+async def test_a_restaurant_number_still_finds_that_restaurant(client):
+    headers = await token(client, diet="nonveg", city="Mumbai")
+    found = await search(client, headers, "Dosa Express 2")
+    assert [r["name"] for r in found["results"]] == ["Dosa Express 2"]
+
+
+async def test_brownies_finds_chocolate_brownie(client):
+    headers = await token(client, diet="eggetarian", city="Bengaluru")
+    found = await search(client, headers, "brownies")
+    dishes = [d["name"] for r in found["results"] for d in r["top_dishes"]]
+    assert dishes and all(name.startswith("Chocolate Brownie") for name in dishes)

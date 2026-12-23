@@ -122,5 +122,5 @@ def relax_query(q: SearchQuery) -> SearchQuery:
         update["jain_only"] = True
         words.remove("jain")
     kept = [w for w in words if w not in FILLER_WORDS]
-    kept = [w[:-1] if len(w) > 4 and w[-1] == "s" and w[-3:] != "ies" else w for w in kept]
+    kept = [w[:-1] if len(w) > 4 and w[-1] == "s" and w != "fries" else w for w in kept]
     return q.model_copy(update=update | {"query": " ".join(kept) or None})

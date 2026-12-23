@@ -18,7 +18,10 @@ from app.models import SearchQuery
         ("biryani for 2 people", "biryani", {}),
         ("10 chicken biryanis", "chicken biryani", {}),
         ("chicken 65", "chicken 65", {}),
+        ("2 masala dosa", "masala dosa", {}),
+        ("dosa under 300 for 4", "dosa", {"max_price": 300}),
         ("fries", "fries", {}),
+        ("brownies", "brownie", {}),
     ],
 )
 def test_a_sentence_becomes_a_name_and_filters(typed, query, filters):
