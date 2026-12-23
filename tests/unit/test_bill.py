@@ -128,23 +128,49 @@ def search(args: dict, results: int = 0, hidden: tuple[str, ...] = ()) -> list[d
     return tool("search_restaurants", args, {"results": [{}] * results, "hidden_matches": reasons})
 
 
+def typed(text: str) -> list[dict]:
+    return [{"role": "user", "content": text}]
+
+
+@pytest.mark.parametrize("args", [{"cuisine": "North Indian"}, {"query": "jain thali"}])
+def test_missing_note_skips_a_search_the_user_did_not_type(args) -> None:
+    turn = typed("get me a light jain lunch") + search(args)
+    assert missing_note([], turn, billed("Quinoa Salad")) == ""
+
+
+def test_missing_note_counts_only_what_the_user_typed_not_what_genie_said() -> None:
+    history = [*typed("lunch"), {"role": "assistant", "content": "North Indian?"}]
+    assert missing_note(history, search({"cuisine": "North Indian"}), PREVIEW) == ""
+
+
+def test_missing_note_matches_plurals_the_user_typed() -> None:
+    turn = typed("10 paneer biryanis") + search({"query": "paneer biryani"})
+    note = missing_note([], turn, billed("Veg Dum Biryani"))
+    assert note == 'No exact match for "paneer biryani".'
+
+
 def test_missing_note_names_the_search_that_found_nothing() -> None:
-    turn = search({"query": "paneer dosa"}) + search({"query": "dosa"}, results=2)
+    turn = (
+        typed("a paneer dosa")
+        + search({"query": "paneer dosa"})
+        + search({"query": "dosa"}, results=2)
+    )
     assert missing_note([], turn, PREVIEW) == 'No exact match for "paneer dosa".'
 
 
 def test_missing_note_lists_every_failed_search_once() -> None:
-    turn = search({"query": "idli"}) + search({"cuisine": "Chinese"}) + search({"query": "Idli"})
+    turn = typed("idli or something chinese") + search({"query": "idli"})
+    turn += search({"cuisine": "Chinese"}) + search({"query": "Idli"})
     assert missing_note([], turn, PREVIEW) == 'No exact match for "Chinese", "Idli".'
 
 
 def test_missing_note_remembers_a_failed_search_from_the_turn_before() -> None:
-    history = search({"query": "chicken biryani"})
+    history = typed("chicken biryani for two") + search({"query": "chicken biryani"})
     assert '"chicken biryani"' in missing_note(history, [], PREVIEW)
 
 
 def test_missing_note_forgets_searches_from_before_the_last_bill() -> None:
-    history = search({"query": "chicken biryani"})
+    history = typed("chicken biryani") + search({"query": "chicken biryani"})
     history += tool("preview_order", {}, {"confirmation_id": "x"})
     assert missing_note(history, [], PREVIEW) == ""
 
@@ -163,7 +189,7 @@ def billed(*names: str) -> dict:
     ],
 )
 def test_missing_note_is_hidden_when_the_bill_has_every_word(query, names) -> None:
-    assert missing_note([], search({"query": query}), billed(*names)) == ""
+    assert missing_note([], typed(query) + search({"query": query}), billed(*names)) == ""
 
 
 @pytest.mark.parametrize(
@@ -174,17 +200,21 @@ def test_missing_note_is_hidden_when_the_bill_has_every_word(query, names) -> No
     ],
 )
 def test_missing_note_is_shown_when_a_word_is_not_on_the_bill(query, names) -> None:
-    note = missing_note([], search({"query": query}), billed(*names))
+    note = missing_note([], typed(query) + search({"query": query}), billed(*names))
     assert note == f'No exact match for "{query}".'
 
 
 def test_missing_note_ignores_what_was_found_later() -> None:
-    retried = search({"query": "Idli", "max_price": 50}) + search({"query": "idli"}, results=1)
+    retried = (
+        typed("idli")
+        + search({"query": "Idli", "max_price": 50})
+        + search({"query": "idli"}, results=1)
+    )
     assert missing_note([], retried, PREVIEW) == ""
 
 
 def test_missing_note_ignores_failed_or_unnamed_searches() -> None:
-    failed = tool("search_restaurants", {"query": "idli"}, {"error": {"code": "X"}})
+    failed = typed("idli") + tool("search_restaurants", {"query": "idli"}, {"error": {"code": "X"}})
     assert missing_note([], failed + search({"max_price": 50}), PREVIEW) == ""
 
 
@@ -199,6 +229,10 @@ def found(query: str, *dishes: str, is_open: bool = True) -> list[dict]:
     [
         ("10 veg thalis for the office", "veg thali", "Royal Veg Thali"),
         ("masala dosa chahiye", "masala dosa", "Masala Dosa"),
+        ("masala dosa", "masala dosa", "Masala Dosa"),
+        ("order 10 chicken biryanis", "chicken biryani", "Hyderabadi Chicken Biryani"),
+        ("do masala dosa bhejo", "masala dosa", "Masala Dosa"),
+        ("batata vada bhejo", "batata vada", "Batata Vada"),
     ],
 )
 def test_a_named_dish_that_the_search_found_is_ready_to_add(said, query, dish) -> None:
@@ -224,3 +258,29 @@ def test_a_named_dish_that_the_search_found_is_ready_to_add(said, query, dish) -
 )
 def test_otherwise_genie_may_answer_without_a_bill(said, messages) -> None:
     assert not named_dish_found(said, messages)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "show me masala dosa options",
+        "list masala dosa places",
+        "masala dosa dikhao",
+        "masala dosa ke options batao",
+        "compare masala dosa prices",
+        "which masala dosa is best",
+        "kaunsa masala dosa accha hai",
+        "what masala dosa do you have",
+        "masala dosa menu",
+        "I don't want masala dosa today",
+        "I don\u2019t want masala dosa",
+        "masala dosa nahi chahiye",
+    ],
+)
+def test_browsing_comparing_or_refusing_is_not_an_order(said) -> None:
+    assert not named_dish_found(said, found("masala dosa", "Masala Dosa"))
+
+
+def test_comparing_prices_is_not_an_order() -> None:
+    dishes = found("paneer biryani", "Paneer Biryani")
+    assert not named_dish_found("compare paneer biryani prices", dishes)

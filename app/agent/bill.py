@@ -23,6 +23,11 @@ FILLER_WORDS = NUMBER_WORDS | frozenset(
     "a an the and or with of for in from some any me my please aur ya ka ke ki".split()
 )
 QUESTION = re.compile(r"[?؟]")
+NOT_AN_ORDER = re.compile(
+    r"[?؟]|\b(show|list|options?|compare|which|what|menu|dikha\w*|batao|bata do|bataiye|"
+    r"kaun ?s[aei]|kons[aei]|don['’]?t|do not|nahin?)\b",
+    re.IGNORECASE,
+)
 SENTENCE_END = re.compile(r"(?<!\bRs)(?<!\brs)[.!?؟।]+[\"')\]]*\s+|\n+")
 
 
@@ -39,10 +44,10 @@ def bill_text(preview: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n\n" + ask.format(total=preview["total"])
 
 
-def _on_the_bill(wanted: str, names: list[str]) -> bool:
-    billed = re.findall(r"\w+", " ".join(names).lower())
+def _has_meaningful_words(wanted: str, texts: list[str]) -> bool:
+    present = re.findall(r"\w+", " ".join(texts).lower())
     words = [w for w in re.findall(r"\w+", wanted.lower()) if w not in FILLER_WORDS]
-    return all(any(b.startswith(w.removesuffix("s")) for b in billed) for w in words)
+    return all(any(p.startswith(w.removesuffix("s")) for p in present) for w in words)
 
 
 def missing_note(history: list[Message], turn: list[Message], preview: dict[str, Any]) -> str:
@@ -58,13 +63,22 @@ def missing_note(history: list[Message], turn: list[Message], preview: dict[str,
             if not body["results"]:
                 missing[wanted.lower()] = wanted
     names = [line["name"] for line in preview["lines"]]
-    unmatched = [f'"{wanted}"' for wanted in missing.values() if not _on_the_bill(wanted, names)]
+    typed = [m["content"] for m in [*history, *turn] if m["role"] == "user"]
+    unmatched = [
+        f'"{wanted}"'
+        for wanted in missing.values()
+        if _has_meaningful_words(wanted, typed) and not _has_meaningful_words(wanted, names)
+    ]
     return f"No exact match for {', '.join(unmatched)}." if unmatched else ""
 
 
 def named_dish_found(user_message: str, messages: list[Message]) -> bool:
     called = {c["function"]["name"] for m in messages for c in m.get("tool_calls") or []}
-    if QUESTION.search(user_message) or called & {*CART_MUTATIONS, "preview_order", "place_order"}:
+    if NOT_AN_ORDER.search(user_message) or called & {
+        *CART_MUTATIONS,
+        "preview_order",
+        "place_order",
+    }:
         return False
     found = False
     for name, args, body in tool_results(messages):
